@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+  <meta name="theme-color" content="#8f2915" />
+  <title>Mozzarella Man — Bonus Stages</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #120806; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #screen {
+      width: min(100vw, 160vh); height: min(62.5vw, 100vh);  /* 320x200 = 16:10 */
+      image-rendering: pixelated; image-rendering: crisp-edges;
+      touch-action: none; outline: none; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen" width="320" height="200" tabindex="0"></canvas>
+  <input type="file" id="loadFile" accept=".json,application/json" hidden>
+  <script src="game.js"></script>
+</body>
+</html>
