@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Spooky Tails of Mr. Whiskers</title>
+  <meta name="claude:search" content="The Spooky Tails of Mr. Whiskers is a DOS-style pixelated 3D exploration and survival game set in old London at night. Pick one of three fluffy black cats and roam crooked streets, rooftops, sewers, taverns and a harbour with old ships. Double jump, leap far, cross wet ropes, hide from lamp-carrying catchers and find five meals that open the church door. Slow gothic chiptune music and city sounds." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#07080f" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #05060b; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #screen {
+      width: min(100vw, 160vh); height: min(62.5vw, 100vh);  /* 320x200 = 16:10 */
+      image-rendering: crisp-edges; image-rendering: pixelated;
+      touch-action: none; outline: none; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen" width="320" height="200" tabindex="0" aria-label="The Spooky Tails of Mr. Whiskers. Arrow keys move, Space jumps, hold Space to leap, Shift sneaks, F sniffs, Escape pauses."></canvas>
+  <script src="game.js"></script>
+</body>
+</html>
