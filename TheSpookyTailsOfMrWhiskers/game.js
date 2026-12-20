@@ -905,7 +905,7 @@
     }
   }
   const ih = (a, b = 0) => { let h = Math.imul((a * 64) | 0, 374761393) ^ Math.imul((b * 64) | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };   // quick integer noise for the shader
-  const LA = new Float64Array(64), FOGC = new Int32Array(32), FTS = {}, LM2 = 127; let lowD = false, rowStep = 1;
+  const LA = new Float64Array(64), FOGC = new Int32Array(32), FTS = {}, LM2 = 127; let lowD = false, rowStep = 1, CHECK = 8;     // CHECK: metres from the camera where the checkerboard begins
   const fogTable = (D) => FTS[D] || (FTS[D] = Float32Array.from({ length: 1024 }, (_, i) => 1 - Math.exp(-Math.pow((i + 0.5) / 16 / D, 1.6))));
   // Hand-laid rubble. Courses of uneven height, stones of uneven length, joints that wander: nothing here ever comes round again.
   // Leaves in RK: height 0..1, slope along, slope up, two numbers belonging to this stone alone
@@ -930,16 +930,19 @@
     const M0 = norm([0.25, 0.75, 0.6]), U = cam.y < -2.4 && LV === 0 ? 1 : 0, FR0 = U ? 11 : 44, FG0 = U ? 24 : 58, FB0 = U ? 25 : 88, FD0 = U ? 15 : 21, wake = 0.22 + 0.78 * RID.glow, gl = G.gloom, cx0 = cat[0], cy0 = cat[1], cz0 = cat[2];
     const onRiver = LV === 1 && cam.y < CF - 3, FR1 = onRiver ? 13 : 8, FG1 = onRiver ? 21 : 10, FB1 = onRiver ? 31 : 16, FT0 = fogTable(FD0), FT1 = fogTable(onRiver ? 31 : 19), camX = cam.x, camY = cam.y, camZ = cam.z, tm = time, f0 = f[0], f1 = f[1], f2 = f[2], r0 = r[0], r1 = r[1], r2 = r[2];
     for (let q = 0; q < nL; q++) { const l = L[q], o = q * 7; LA[o] = l.x; LA[o + 1] = l.y; LA[o + 2] = l.z; LA[o + 3] = l.f; LA[o + 4] = l.c[0]; LA[o + 5] = l.c[1]; LA[o + 6] = l.c[2]; } for (let b = 0; b < 16; b++) { FOGC[b] = (255 << 24) | (QT[(FB0 << 4) | b] << 16) | (QT[(FG0 << 4) | b] << 8) | QT[(FR0 << 4) | b]; FOGC[16 + b] = (255 << 24) | (QT[(FB1 << 4) | b] << 16) | (QT[(FG1 << 4) | b] << 8) | QT[(FR1 << 4) | b]; }
+    const full = lowD ? 0 : CHECK; let lR = 0, lG = 0, lB = 0, li = -2, fine = 0;
     for (let y = 0; y < VH; y += rowStep) { const b = (CY - y - 0.5) / F, e0 = f0 + u[0] * b, e1 = f1 + u[1] * b, e2 = f2 + u[2] * b, by = (y & 3) << 2; for (let x = 0; x < W; x++) {
       const i = y * W + x, id = ids[i];
       if (!id) continue;
       const deep = FW[id] === 1, dep = 1 / zb[i], fog0 = (deep ? FT1 : FT0)[dep > 63.9 ? 1023 : (dep * 16) | 0]; if (fog0 > 0.985) { buf[i] = FOGC[(deep ? 16 : 0) | by | (x & 3)]; continue; }       // lost in the fog: no need to ask what it was
-      if (lowD && dep > 8 && x & 1 && ids[i - 1] === id) { buf[i] = buf[i - 1]; continue; }                                                               // the old "low detail" switch, for distant things on slow machines
+      // Far away only every other pixel is worked out, in a checkerboard; the one beside it borrows the colour but keeps its own place in the
+      // dither, and the dither hides the loan. Never in or beside anything that glows: a lit window keeps its bars. On slow machines the whole world is drawn so
+      if (dep > full && (x ^ y) & 1 && li === i - 1 && !fine && ids[li] === id) { const bb = by | (x & 3); buf[i] = (255 << 24) | (QT[(lB << 4) | bb] << 16) | (QT[(lG << 4) | bb] << 8) | QT[(lR << 4) | bb]; continue; }
       const a = (x + 0.5 - CX) / F, dx = e0 + r0 * a, dy = e1 + r1 * a, dz = e2 + r2 * a;
       const wx = camX + dx * dep, wy = camY + dy * dep, wz = camZ + dz * dep;
       const o7 = id * 15, al = (wx - FP[o7]) * FP[o7 + 2] + (wz - FP[o7 + 1]) * FP[o7 + 3], fny = FP[o7 + 5];
       let nx = FP[o7 + 4], ny = fny, nz = FP[o7 + 6], R = 60, Gg = 60, B = 66, er = 0, eg = 0, eb = 0, wet = 0, shin = 40;
-      const far = dep > 17;
+      const far = dep > 17; fine = 0;
       switch (FM[id]) {
         case 1: {
           const row = Math.floor(wz / 0.27), v = wz / 0.27 - row - 0.5, uu = wx / 0.36 + (row & 1) * 0.5 + ih(row) * 0.3, cl = Math.floor(uu), s = uu - cl - 0.5, hh = ih(cl, row), as = s < 0 ? -s : s, av = v < 0 ? -v : v, e = as * 1.04 > av ? as * 1.04 : av;
@@ -952,7 +955,7 @@
           const k = (!far && (wy / rh - row < 0.16 || uu - cl < 0.07) ? 0.55 : 0.7 + hh * 0.5);
           if (big === 2) { R = 74 * k; Gg = 78 * k; B = 84 * k; } else if (FP[o7 + 10] > 0.5) { R = 78 * k; Gg = 72 * k; B = 78 * k; } else { R = 98 * k; Gg = 62 * k; B = 56 * k; }
           if (FM[id] === 2 && wy > 0) {
-            const dr = FP[o7 + 10] * 3 % 1 > 0.5 ? FP[o7 + 8] * 0.25 : FP[o7 + 8] * 0.75, dd = Math.abs(al - dr), wd = Math.abs(al - (FP[o7 + 8] - dr));
+            const dr = FP[o7 + 10] * 3 % 1 > 0.5 ? FP[o7 + 8] * 0.25 : FP[o7 + 8] * 0.75, dd = Math.abs(al - dr), wd = Math.abs(al - (FP[o7 + 8] - dr)); if (FP[o7 + 10] > 0.78 && wd < 0.56 + dep * 0.007 && wy < 1.7) fine = 1;
             if (dd < 0.48 && wy < 1.72) { const c = dd > 0.38 || wy > 1.6 ? 0.9 : Math.abs((dd * 5) % 1) < 0.14 ? 0.3 : 0.62; R = 62 * c; Gg = 44 * c; B = 40 * c; }
             else if (wd < 0.56 && wy > 0.6 && wy < 1.6) { if (wd > 0.48 || wy < 0.68 || wy > 1.52 || Math.abs(((wd * 4) % 1) - 0.5) > 0.4 || Math.abs(wy - 1.1) < 0.03) { R = 48; Gg = 36; B = 34; } else if (FP[o7 + 10] > 0.78) { er = 150; eg = 84; eb = 26; } else { R = 22; Gg = 28; B = 40; } }
           }
@@ -964,6 +967,7 @@
           const st = 0.8 + ih(Math.floor(A * 3), Math.floor(wy * 4)) * 0.18 - 0.2 * smooth(0.6, 0, v);
           if (beam) { R = 44; Gg = 32; B = 30; } else if (FP[o7 + 10] > 0.55) { R = 104 * st; Gg = 98 * st; B = 92 * st; } else { R = 84 * st; Gg = 80 * st; B = 90 * st; }
           const w = A > FP[o7 + 8] / 2 ? 1 : 0, c = FP[o7 + 8] * (w ? 0.75 : 0.25), wy0 = H2 * 0.64, a1 = A - c + (v - wy0) * 0.06 * (FP[o7 + 10] - 0.5) * 3, a0 = a1 < 0 ? -a1 : a1, b0 = Math.abs(v - wy0), hh = Math.min(0.5, H2 * 0.24);
+          if (a0 < 0.44 + dep * 0.007 && b0 < hh + 0.08 + dep * 0.007 && ih(w + FP[o7] * 1.3 + fl0 * 5.1, FP[o7 + 1] * 0.7 + FP[o7 + 10] * 31) > 0.72) fine = 1;
           if (a0 < 0.44 && b0 < hh + 0.08) {
             const sd = ih(w + FP[o7] * 1.3 + fl0 * 5.1, FP[o7 + 1] * 0.7 + FP[o7 + 10] * 31);
             if (a0 > 0.36 || b0 > hh || a0 < 0.025 || Math.abs(b0 - hh * 0.4) < 0.022) { R = 40; Gg = 30; B = 30; }
@@ -1051,7 +1055,8 @@
       let cr = R * lr + er + s0 * 230, cg = Gg * lg + eg + s1 * 230, cb = B * lb + eb + s2 * 230;
       const FR = deep ? FR1 : FR0, FG = deep ? FG1 : FG0, FB = deep ? FB1 : FB0; let fog = fog0; const gy = deep ? (wy < -21 ? wy + 25.6 : wy < -12 ? wy + 20 : 9) : wy < -2.2 ? wy + 6 : wy; if (gy < 1.1 && dep > 2.5) { fog += smooth(1.1, -0.4, gy) * (0.5 + 0.5 * sn(wx * 0.9 + wz * 0.5 + tm * 0.7) * sn(wz * 0.8 - tm * 0.4)) * 0.36 * smooth(2.5, 8, dep); if (fog > 1) fog = 1; }
       cr += (FR - cr) * fog; cg += (FG - cg) * fog; cb += (FB - cb) * fog; const bb = by | (x & 3);
-      buf[i] = (255 << 24) | (QT[((cb > 255 ? 255 : cb < 0 ? 0 : cb | 0) << 4) | bb] << 16) | (QT[((cg > 255 ? 255 : cg < 0 ? 0 : cg | 0) << 4) | bb] << 8) | QT[((cr > 255 ? 255 : cr < 0 ? 0 : cr | 0) << 4) | bb];
+      li = i; if (er > 60) fine = 1; lR = cr > 255 ? 255 : cr < 0 ? 0 : cr | 0; lG = cg > 255 ? 255 : cg < 0 ? 0 : cg | 0; lB = cb > 255 ? 255 : cb < 0 ? 0 : cb | 0;
+      buf[i] = (255 << 24) | (QT[(lB << 4) | bb] << 16) | (QT[(lG << 4) | bb] << 8) | QT[(lR << 4) | bb];
     } }
   }
   function halos() {
@@ -2635,5 +2640,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
