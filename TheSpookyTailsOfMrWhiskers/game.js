@@ -1237,13 +1237,13 @@
     layer = 0; makeGrid(1); WORLDS[1].top = WORLDS[1].statics.filter((s) => s.p.some((q) => q[1] > -9 && q[2] < 62 && q[0] < 21)); WORLDS[1].built = true;
   }
   // Names and places only: the save file and the map of soul lamps need to know them from the start
-  { const lampAt = (name, x, z, a, lx, lz, y = CF) => checks.push({ x, y, z, a, name, lit: false, lx, ly: y, lz }); lampAt("THE LANDING", 8, 93.4, 0, 6.8, 92, RF); lampAt("THE PAINTED STAIR", 40.2, 141.7, 0, 39.3, 143, CF); lampAt("THE BURIAL WALK", 63, 106.8, Math.PI / 2, 62, 105.8); lampAt("THE ROUND COURT", 95.4, 117.25, Math.PI / 2, 96, 118.5);
+  { const lampAt = (name, x, z, a, lx, lz, y = CF) => checks.push({ x, y, z, a, name, lit: false, lx, ly: y, lz }); lampAt("THE LANDING", 8, 93.4, 0, 6.8, 92, RF); checks[checks.length - 1].r = 6; lampAt("THE PAINTED STAIR", 40.2, 141.7, 0, 39.3, 143, CF); lampAt("THE BURIAL WALK", 63, 106.8, Math.PI / 2, 62, 105.8); lampAt("THE ROUND COURT", 95.4, 117.25, Math.PI / 2, 96, 118.5);
   for (const [x, z] of [[40, 133], [44, 95], [57, 125], [44, 148], [66, 78], [88, 117], [100, 150], [54, 64]]) rats.push({ hx: x, hz: z, x, z, y: CF, tx: x, tz: z, t: 0, hid: 0, v: 0, ang: 0 });
   const hint = (x, z, r, t, y = CF) => hints.push({ x, z, r, y, t }); hint(8.75, 60, 7, "FIVE SMALL SHADOWS STAY ON THE STEP. HE GOES DOWN ALONE.", -9.5); hint(9, 94.5, 3.5, "THE THAMES FOUND A WAY IN. WOOD FLOATS. CATS DO NOT.", RF); hint(34, 141.7, 4, "SOMEBODY PAINTED THE WAY UP, LONG AGO. THE CAT IN THE PICTURE HAS NO SHADOW.", RF + 3); hint(50, 106, 3, "STONE FACES. THEY WERE LOOKING THE OTHER WAY A MOMENT AGO."); }
 
   // =====================================================================
-  //  THE DEEP MUSIC. Two pieces for natural instruments: cello, contrabass, choir, gut strings, a music box, a bell. Every instrument
-  //  is calculated from how it makes its sound. Both pieces are worked out once, in a second thread, while he is still in the streets.
+  //  THE DEEP MUSIC. The tunnels are natural instruments: contrabass, closed mouths, bowed metal, air. The Riddler has a 1993 sound card:
+  //  two-operator FM, layered saws, eight-bit drums. Nothing is recorded. Both pieces are worked out once, in a second thread, while he is still in the streets.
   //  (The same recipes lie open on the sound bench, a separate program. The game does not use the bench.)
   // =====================================================================
   function soundKit() {
@@ -1272,6 +1272,48 @@
     const P = (name, min, max, def, step) => ({ name, min, max, def, step: step || (max - min) / 100 });
 
     const INST = {
+      fm: { name: "FM sound card", hint: "The chip in every DOS sound card: one sine wave shaking another. Guitars, organs, bells and brass, none of them convincing, all of them unforgettable.", range: [24, 96], def: 50,
+        p: { ratio: P("Shaker pitch", 0.5, 14, 1, 0.5), index: P("Shaker strength", 0, 12, 3), feed: P("Feedback", 0, 1, 0.3), shape: P("Wave: sine, half, folded, pulse", 0, 3, 0, 1), mshape: P("Shaker wave", 0, 3, 0, 1), mdecay: P("Shaker fades (s)", 0.01, 8, 0.6), msus: P("Shaker stays", 0, 1, 0.3), fifth: P("Power fifth", 0, 1, 0), octave: P("Octave below", 0, 1, 0), twin: P("Twin voice (cents)", 0, 40, 8), dist: P("Distortion", 0, 1, 0), vib: P("Vibrato", 0, 1, 0.1), attack: P("Attack (s)", 0.001, 3, 0.005), decay: P("Fades (s)", 0.02, 12, 2), sus: P("Stays", 0, 1, 0.4), release: P("Release (s)", 0.01, 4, 0.15), card: P("Sound card crunch", 0, 1, 0.3) },
+        sets: {
+          "Distorted guitar": { ratio: 1, index: 3.6, feed: 0.5, shape: 0, mshape: 2, mdecay: 1.4, msus: 0.65, fifth: 0.8, octave: 0.25, twin: 9, dist: 0.75, vib: 0.05, attack: 0.003, decay: 2.5, sus: 0.6, release: 0.12, card: 0.35 },
+          "Muted guitar": { ratio: 1, index: 4.4, feed: 0.52, shape: 0, mshape: 2, mdecay: 0.09, msus: 0.15, fifth: 0.8, octave: 0.35, twin: 8, dist: 0.7, vib: 0, attack: 0.002, decay: 0.22, sus: 0.06, release: 0.06, card: 0.35 },
+          "Finger bass": { ratio: 1, index: 3.6, feed: 0.35, shape: 0, mshape: 0, mdecay: 0.28, msus: 0.22, fifth: 0, octave: 0.2, twin: 4, dist: 0.15, vib: 0, attack: 0.004, decay: 1.6, sus: 0.35, release: 0.1, card: 0.25 },
+          "Dead church organ": { ratio: 2, index: 1.6, feed: 0.2, shape: 2, mshape: 0, mdecay: 8, msus: 0.9, fifth: 0.12, octave: 0.6, twin: 12, dist: 0, vib: 0.2, attack: 0.09, decay: 12, sus: 0.95, release: 0.3, card: 0.25 },
+          "Cold bell": { ratio: 3.5, index: 3.2, feed: 0, shape: 0, mshape: 0, mdecay: 1.6, msus: 0.05, fifth: 0, octave: 0, twin: 5, dist: 0, vib: 0, attack: 0.002, decay: 4.5, sus: 0, release: 1.5, card: 0.3 },
+          "Sick brass": { ratio: 1, index: 3.4, feed: 0.45, shape: 0, mshape: 0, mdecay: 3, msus: 0.7, fifth: 0, octave: 0.4, twin: 14, dist: 0.2, vib: 0.35, attack: 0.09, decay: 6, sus: 0.8, release: 0.2, card: 0.3 },
+          "Synthetic voices": { ratio: 1, index: 1.1, feed: 0.15, shape: 1, mshape: 2, mdecay: 8, msus: 0.8, fifth: 0, octave: 0.2, twin: 24, dist: 0, vib: 0.6, attack: 0.7, decay: 12, sus: 0.95, release: 0.9, card: 0.35 },
+        },
+        play(sr, f, dur, vel, p, rnd) {
+          const n = Math.floor(dur * sr), N = n + Math.floor(p.release * 2.2 * sr) + 64, o = new Float32Array(N), TB = [0, 1, 2, 3].map((w) => Float32Array.from({ length: 1024 }, (_, i) => { const x = Math.sin(((i + 0.5) / 1024) * PI2); return w === 0 ? x : w === 1 ? Math.max(0, x) * 1.4 - 0.44 : w === 2 ? Math.abs(x) * 1.6 - 1.02 : i % 512 < 256 ? Math.abs(x) * 1.4 - 0.45 : -0.45; })), C = TB[Math.round(p.shape)], Mo = TB[Math.round(p.mshape)], V = [];
+          for (const [r, a] of [[1, 1], [1.4983, p.fifth], [0.5, p.octave]]) if (a > 0.01) for (const c of p.twin > 0.5 ? [-p.twin / 2, p.twin / 2] : [0]) V.push({ f: f * r * Math.pow(2, c / 1200), a, c: rnd() * 1024, m: rnd() * 1024, x: 0, y: 0 }); const K = 1024 / (p.twin > 0.5 ? 2 : 1) / 1024, ka = 1 / Math.max(1, p.attack * sr), kd = Math.exp(-3 / (p.decay * sr)), kr = Math.exp(-5 / (p.release * sr)), kv = Math.exp(-3 / (p.mdecay * sr)), hold = 1 + p.card * 2.6, lev = Math.pow(2, 13 - p.card * 6), lp = biquad("lp", 7000 - p.card * 3000, 0.6, sr), dc = biquad("hp", 24, 0.7, sr), dk = 1 + p.dist * 22; let e = 0, d = 1, md = 1, hc = 0, hv = 0, up = true;
+          for (let i = 0; i < N; i++) { if (i >= n) e *= kr; else if (up) { e += ka; if (e >= 1) { e = 1; up = false; } } else { d = p.sus + (d - p.sus) * kd; e = d; } md = p.msus + (md - p.msus) * kv; const step = Math.round(e * 64) / 64, en = i >= n || e > 0.1 ? e * 0.5 + step * 0.5 : e, I = p.index * md * (0.55 + vel * 0.45) * 163, vb = 1 + p.vib * 0.006 * Math.sin((PI2 * 6.1 * i) / sr) * Math.min(1, i / (sr * 0.4)); let y = 0;
+            for (const v of V) { const w = (v.f * vb * 1024) / sr; v.m += w * p.ratio; v.c += w; const q = Mo[(v.m + (v.x + v.y) * p.feed * 190) & 1023]; v.y = v.x; v.x = q; y += C[(v.c + q * I + 65536) & 1023] * v.a; } y *= K; if (p.dist) y = Math.tanh(y * dk) * (1 - p.dist * 0.35); hc += 1; if (hc >= hold) { hc -= hold; hv = Math.round(y * en * lev) / lev; } o[i] = dc(lp(hv)); }
+          return level(o, 0.3 * (0.3 + vel * 0.7), p.sus < 0.3);
+        } },
+      saws: { name: "Layered saws", hint: "The cheapest wave there is, played many times over and slightly out of tune. Strings, choirs and leads of the early nineties.", range: [24, 84], def: 50,
+        p: { layers: P("Layers", 1, 9, 5, 1), apart: P("Out of tune (cents)", 0, 60, 14), sub: P("Square an octave below", 0, 1, 0.2), upper: P("Octave above", 0, 1, 0), open: P("Filter (Hz)", 80, 9000, 1400), sweep: P("Filter opens", -1, 1, 0.2), sweepTime: P("Over (s)", 0.02, 6, 0.8), peak: P("Filter whistle", 0, 1, 0.15), drive: P("Drive", 0, 1, 0.15), vib: P("Vibrato", 0, 1, 0.25), slide: P("Slides into the note", 0, 1, 0), attack: P("Attack (s)", 0.002, 4, 0.06), release: P("Release (s)", 0.02, 4, 0.3), card: P("Sound card crunch", 0, 1, 0.3) },
+        sets: {
+          "Mourning lead": { layers: 3, apart: 13, sub: 0.35, upper: 0.12, open: 1900, sweep: 0.35, sweepTime: 0.35, peak: 0.25, drive: 0.4, vib: 0.5, slide: 0.25, attack: 0.03, release: 0.25, card: 0.35 },
+          "Cellar strings": { layers: 7, apart: 22, sub: 0.15, upper: 0, open: 850, sweep: 0.4, sweepTime: 2.5, peak: 0.1, drive: 0.1, vib: 0.3, slide: 0, attack: 0.9, release: 1.2, card: 0.3 },
+          "Growling bass": { layers: 2, apart: 9, sub: 0.7, upper: 0, open: 420, sweep: 0.6, sweepTime: 0.18, peak: 0.45, drive: 0.5, vib: 0, slide: 0, attack: 0.004, release: 0.1, card: 0.35 },
+          "Saw guitar": { layers: 5, apart: 18, sub: 0.5, upper: 0.2, open: 2300, sweep: -0.2, sweepTime: 0.5, peak: 0.2, drive: 1, vib: 0.1, slide: 0, attack: 0.004, release: 0.12, card: 0.4 },
+          "Alarm far below": { layers: 4, apart: 45, sub: 0, upper: 0.4, open: 700, sweep: 0.8, sweepTime: 4, peak: 0.6, drive: 0.2, vib: 0.8, slide: 0.6, attack: 2, release: 2, card: 0.5 },
+        },
+        play(sr, f, dur, vel, p, rnd) {
+          const n = Math.floor(dur * sr), rl = Math.floor(p.release * sr), at = Math.max(1, Math.floor(p.attack * sr)), N = n + rl, o = new Float32Array(N), L = Math.round(p.layers), Q = []; for (let k = 0; k < L; k++) Q.push({ r: Math.pow(2, ((L > 1 ? (k / (L - 1)) * 2 - 1 : 0) * p.apart * 0.5 + (rnd() - 0.5) * p.apart * 0.15) / 1200), ph: rnd(), a: 1 }); if (p.upper) Q.push({ r: 2.003, ph: rnd(), a: p.upper * Math.sqrt(L) });
+          const K = 1 / Math.sqrt(L), hold = 1 + p.card * 2.6, lev = Math.pow(2, 13 - p.card * 6), dk = 1 + p.drive * 12, R = 1 / (0.75 + p.peak * 7); let sb = rnd(), s1 = 0, s2 = 0, F = 0, hc = 0, hv = 0; const dc = biquad("hp", 24, 0.7, sr);
+          for (let i = 0; i < N; i++) { const t = i / sr, b = (1 + p.vib * 0.0085 * Math.sin(PI2 * 5.2 * t) * clamp((t - 0.25) / 0.5, 0, 1)) * (1 - p.slide * 0.09 * Math.exp(-t / 0.06)); let y = 0; for (const q of Q) { const dt = (f * q.r * b) / sr; q.ph += dt; if (q.ph >= 1) q.ph -= 1; let z = 2 * q.ph - 1; if (q.ph < dt) { const u = q.ph / dt; z -= (u + u - u * u - 1) * 0.7; } else if (q.ph > 1 - dt) { const u = (q.ph - 1) / dt; z -= (u * u + u + u + 1) * 0.7; } y += z * q.a; } y *= K; sb += (f * 0.5 * b) / sr; if (sb >= 1) sb -= 1; y += (sb < 0.5 ? 0.8 : -0.8) * p.sub;
+            if (!(i & 15)) { const k = p.sweep < 0 ? Math.exp(-t / p.sweepTime) : 1 - Math.exp(-t / p.sweepTime), c = p.sweep < 0 ? p.open * (1 + -p.sweep * 2.5 * k) : p.open * (1 - p.sweep * 0.85 * (1 - k)); F = 2 * Math.sin((Math.PI * Math.min(sr * 0.15, c * (0.6 + vel * 0.5))) / sr); } for (let k = 0; k < 2; k++) { s1 += F * s2 * 0.5; s2 += F * (y - s1 - R * s2) * 0.5; } let z = s1; if (p.drive) z = Math.tanh(z * dk) / Math.tanh(dk * 0.7); hc += 1; if (hc >= hold) { hc -= hold; hv = Math.round(z * lev) / lev; } o[i] = dc(hv) * swell(i, n, at, rl); }
+          return level(o, 0.27 * (0.3 + vel * 0.7));
+        } },
+      thump: { name: "Sampled drum", hint: "An eight-bit drum as a sound card remembers it. Low notes are kicks and toms, more noise makes a snare.", range: [19, 72], def: 31,
+        p: { drop: P("Pitch falls", 0, 1, 0.6), tone: P("Body", 0, 1, 1), hiss: P("Noise", 0, 1, 0.15), colour: P("Noise pitch (Hz)", 150, 7000, 1800), hissRing: P("Noise ring (s)", 0.01, 2.5, 0.12), ring: P("Body ring (s)", 0.03, 3, 0.4), gate: P("Cut off short", 0, 1, 0), card: P("Sound card crunch", 0, 1, 0.5) },
+        sets: { "Kick": { drop: 0.75, tone: 1, hiss: 0.12, colour: 1500, hissRing: 0.03, ring: 0.38, gate: 0, card: 0.5 }, "Crypt snare": { drop: 0.3, tone: 0.45, hiss: 0.9, colour: 1300, hissRing: 0.34, ring: 0.16, gate: 0.2, card: 0.6 }, "Low tom": { drop: 0.4, tone: 1, hiss: 0.2, colour: 700, hissRing: 0.08, ring: 0.8, gate: 0, card: 0.5 }, "Rusty cymbal": { drop: 0, tone: 0, hiss: 1, colour: 4600, hissRing: 1.6, ring: 0.1, gate: 0, card: 0.7 }, "Door": { drop: 0.6, tone: 1, hiss: 0.6, colour: 320, hissRing: 0.5, ring: 0.5, gate: 0.3, card: 0.6 } },
+        play(sr, f, dur, vel, p, rnd) {
+          const len = Math.max(p.tone ? p.ring : 0, p.hiss ? p.hissRing : 0) * 1.3 + 0.05, N = Math.floor(len * (1 - p.gate * 0.6) * sr), o = new Float32Array(N), b1 = biquad("bp", p.colour, 0.6, sr), b2 = biquad("lp", p.colour * 3, 0.7, sr), hold = 1 + p.card * 3.5, lev = Math.pow(2, 11 - p.card * 5); let ph = 0, hc = 9, hv = 0;
+          for (let i = 0; i < N; i++) { const t = i / sr; ph += (PI2 * f * (1 + p.drop * 4.5 * Math.exp(-t / 0.028) + p.drop * 0.4 * Math.exp(-t / 0.15))) / sr; const x = b2(b1(rnd() * 2 - 1)) * 2.4, y = Math.tanh(Math.sin(ph) * 1.6) * p.tone * Math.exp((-5 * t) / p.ring) + x * p.hiss * Math.exp((-5 * t) / p.hissRing); hc += 1; if (hc >= hold) { hc -= hold; hv = Math.round(y * lev) / lev; } o[i] = hv * Math.min(1, (N - i) / (0.004 * sr)); }
+          return level(o, 0.7 * (0.2 + vel * 0.8), true);
+        } },
       cello: { name: "Bowed string", hint: "Cello, viola, contrabass. The bow grips the string and lets go, hundreds of times a second.", range: [24, 69], def: 45,
         p: { press: P("Bow pressure", 0, 1, 0.5), speed: P("Bow speed", 0, 1, 0.5), place: P("Bow position", 0.05, 0.3, 0.13), vib: P("Vibrato", 0, 1, 0.35), vibRate: P("Vibrato speed", 2, 8, 4.8), rasp: P("Rosin noise", 0, 1, 0.3), body: P("Wooden body", 0, 1, 0.7), size: P("Body size", 0.5, 2, 1), attack: P("Attack (s)", 0.03, 3, 0.25), release: P("Release (s)", 0.05, 3, 0.5) },
         play(sr, f, dur, vel, p, rnd) {
@@ -1285,31 +1327,6 @@
             A[wa] = br + nv; B[wb] = nr + nv; wa = (wa + 1) % M; wb = (wb + 1) % M; const x = bo + nl(rough) * 0.06 * e * vmax; let y = 0; for (const q of bodies) y += q[0](x) * q[1]; o[i] = hp(soft(x * (1 - p.body * 0.75) * 0.6 + y * p.body * 1.7));
           }
           return level(o, 0.3 * (0.35 + vel * 0.65));
-        } },
-      pluck: { name: "Plucked string", hint: "Harp, lute, psaltery, gut bass. A string is pulled aside and left to lose its brightness.", range: [26, 84], def: 50,
-        p: { bright: P("Brightness", 0, 1, 0.35), decay: P("Ring (s)", 0.3, 12, 4), place: P("Where it is plucked", 0.03, 0.5, 0.2), nail: P("Finger to nail", 0, 1, 0.25), body: P("Wooden body", 0, 1, 0.6), size: P("Body size", 0.5, 2, 1.1), buzz: P("Buzzing bridge", 0, 1, 0), detune: P("Second string (cents)", 0, 25, 0) },
-        play(sr, f, dur, vel, p, rnd) {
-          const N = Math.floor(Math.min(p.decay * 1.2 + 0.4, dur + p.decay) * sr), o = new Float32Array(N), off = Math.floor(dur * sr);
-          for (const [cents, amp] of p.detune > 0.5 ? [[-p.detune / 2, 0.6], [p.detune / 2, 0.6]] : [[0, 1]]) {
-            const fr = f * Math.pow(2, cents / 1200), b = 0.5 - 0.46 * p.bright, D = sr / fr - b, n0 = Math.floor(D - 0.001), fra = D - n0, M = n0 + 2, d = new Float32Array(M), g = Math.pow(10, -3 / (fr * p.decay)), gOff = Math.pow(10, -3 / (fr * Math.min(p.decay, 0.6)));
-            const ex = new Float32Array(n0 + 1); let l = 0; const hard = 0.08 + 0.85 * p.nail * (0.5 + vel * 0.5); for (let i = 0; i <= n0; i++) { l += hard * (rnd() * 2 - 1 - l); ex[i] = l; } const pk = Math.max(1, Math.floor(n0 * p.place)); let mean = 0; for (let i = 0; i <= n0; i++) { d[i] = ex[i] - ex[(i - pk + n0 + 1) % (n0 + 1)]; mean += d[i]; } mean /= n0 + 1; for (let i = 0; i <= n0; i++) d[i] -= mean;
-            let w = n0 + 1, z = 0; for (let i = 0; i < N; i++) { const a = d[(w - n0 + M * 2) % M], c = d[(w - n0 - 1 + M * 2) % M], x = a * (1 - fra) + c * fra; let y = (1 - b) * x + b * z; z = x; y *= i > off ? gOff : g; if (p.buzz && y > 0.02) y -= (y - 0.02) * p.buzz * 0.35; d[w % M] = y; w = (w + 1) % M; o[i] += x * amp; }
-          }
-          const s = p.size, B = [[110 / s, 5, 1.1], [210 / s, 6, 0.8], [420 / s, 5, 0.6], [900 / s, 4, 0.35]].map(([a, q, g]) => [biquad("bp", a, q / 2, sr), g]), tn = Math.floor(0.004 * sr); for (let i = 0; i < N; i++) { const x = o[i] * Math.min(1, i / tn); let y = 0; for (const q of B) y += q[0](x) * q[1]; o[i] = x * (1 - p.body * 0.6) + y * p.body * 1.5; }
-          return level(o, 0.5 * (0.3 + vel * 0.7), true);
-        } },
-      tine: { name: "Music box", hint: "A steel comb in a wooden case. Wear bends the pitch and loosens the works.", range: [48, 96], def: 69,
-        p: { decay: P("Ring (s)", 0.3, 8, 3), soft: P("Softness", 0, 4, 1.4), wood: P("Wooden case", 0, 1, 0.5), works: P("Clockwork noise", 0, 1, 0.25), wear: P("Wear (cents)", 0, 60, 12), slow: P("Winding down", 0, 1, 0) },
-        play(sr, f, dur, vel, p, rnd) {
-          const fr = f * Math.pow(2, ((rnd() * 2 - 1) * p.wear) / 1200), o = modes(sr, fr, [[1, 1, 1], [2.01, 0.16, 0.5], [6.267, 0.3, 0.16], [17.55, 0.12, 0.05]], p.decay * 1.1 + 0.1, p.decay, rnd, p.soft * (1.4 - vel * 0.6), 0.0006), c = biquad("bp", 2600, 1.4, sr), b = biquad("bp", 310, 3, sr), b2 = biquad("bp", 720, 4, sr), q = Math.floor(0.012 * sr);
-          for (let i = 0; i < o.length; i++) { const k = i < q * 6 ? (rnd() * 2 - 1) * Math.exp(-i / q) : 0; o[i] += c(k) * p.works * 0.5 + (b(o[i] + k * 0.8) + b2(k) * 0.6) * p.wood; }
-          if (p.slow) warp(o, (t) => 1 - p.slow * 0.05 * Math.min(1, t / 1.5), sr); return level(o, 0.34 * (0.25 + vel * 0.75), true);
-        } },
-      bell: { name: "Church bell", hint: "Hum, prime, the sour minor third, and a slow beat between two almost equal voices.", range: [24, 81], def: 43,
-        p: { decay: P("Ring (s)", 1, 25, 9), soft: P("Softness of the clapper", 0, 3, 0.8), beat: P("Beating", 0, 1, 0.4), crack: P("Crack", 0, 1, 0), hum: P("Hum", 0, 1, 0.6) },
-        play(sr, f, dur, vel, p, rnd) {
-          const o = modes(sr, f * 2, [[0.5, p.hum, 1], [1, 0.75, 0.75], [1.183, 0.7, 0.6], [1.506, 0.3, 0.42], [2, 0.6, 0.36], [2.514, 0.28, 0.2], [2.662, 0.2, 0.2], [3.011, 0.2, 0.16], [4.166, 0.16, 0.1], [5.433, 0.1, 0.07], [6.796, 0.08, 0.05]], p.decay * 1.05, p.decay, rnd, p.soft, 0.0004 + p.beat * 0.0032), k = Math.floor(0.004 * sr), h = biquad("bp", 1900, 0.8, sr);
-          for (let i = 0; i < o.length; i++) { if (i < k * 8) o[i] += h((rnd() * 2 - 1) * Math.exp(-i / k)) * 0.5 * (1 - p.soft / 4); if (p.crack) o[i] += Math.tanh(o[i] * 9) * p.crack * 0.12 * Math.exp(-i / (sr * 0.5)); } return level(o, 0.5 * (0.3 + vel * 0.7), true);
         } },
       skin: { name: "Drum", hint: "Timpani, frame drum, a coffin lid. A skin struck with felt, sinking in pitch as it calms.", range: [19, 62], def: 33,
         p: { decay: P("Ring (s)", 0.1, 6, 1.8), drop: P("Pitch drop", 0, 1, 0.35), soft: P("Soft mallet", 0, 1, 0.7), slack: P("Slack skin", 0, 1, 0.2), room: P("Hollow shell", 0, 1, 0.4), double: P("Second hit (s, 0 = none)", 0, 1, 0) },
@@ -1407,6 +1424,7 @@
     return { INST, RACK, patch, rack, render, run, hz, rng, renderNow: (p, sr, say) => run(render(p, sr, say)) };
   }
   function deepMusic() {
+    const SETS = soundKit().INST, SET = (inst, name) => Object.assign({}, SETS[inst].sets[name]);
     // ---------- The Riddler's Chamber: the theme of "Below the Styx" (D minor), taken down two octaves and given to a cello
     const MEL = { 4: [[0, 57], [1, 53], [1.5, 50], [2, 57], [3, 58]], 5: [[0, 57], [1.5, 53], [2, 50]], 6: [[0, 55], [1, 58], [2, 62], [3, 58]], 7: [[0, 57], [1, 49], [2, 52], [3, 55]], 8: [[0, 57], [1, 53], [1.5, 50], [2, 57], [3, 62]], 9: [[0, 65], [1.5, 62], [2, 58]], 10: [[0, 55], [1, 58], [2, 63], [3, 62]], 11: [[0, 61], [2, 57]] };
     const cello = []; { const a = []; for (const b in MEL) for (const [q, m] of MEL[b]) a.push([b * 4 + q, m]); a.forEach(([t, m], i) => { const nx = i + 1 < a.length ? a[i + 1][0] : 48, d = nx - t; cello.push([t, m, d * (d > 1.4 ? 0.86 : 0.98), [0.62, 0.74, 0.7, 0.8][(t >> 3) & 3] - (d < 0.6 ? 0.12 : 0)]); }); cello.push([48.5, 57, 7, 0.42], [56.5, 58, 7, 0.46], [64, 55, 3.9, 0.5], [68, 51, 3.8, 0.56], [72, 49, 7, 0.5], [81, 50, 3, 0.3], [85, 46, 3, 0.3], [88.5, 51, 3.2, 0.34], [92.5, 45, 3, 0.28]); }
@@ -1415,18 +1433,25 @@
     const choir = []; for (let b = 4; b < 24; b++) { if (b === 4 || b === 8) continue; PAD[ROOT[b]].forEach((m, i) => choir.push([b * 4, m - (i === 2 ? 12 : 0), 4.1, b < 12 ? 0.42 : b < 20 ? 0.66 : 0.4])); }
     const crawl = []; for (let b = 12; b < 20; b += 2) [0, 0, 1, 0, 0, 0, 3, 1].forEach((iv, i) => { const r = ROOT[b + (i >> 2)], n = r < 29 ? r + 12 : r; crawl.push([b * 4 + i, n + iv, 1.6, i % 4 === 0 ? 0.82 : 0.55]); });
     const box = [[6, 62, 4, 0.3], [8, 69, 4, 0.34], [10, 65, 4, 0.28], [13, 62, 4, 0.28], [15, 70, 5, 0.34]]; { const A = { 12: [[1.5, 81], [3, 77]], 13: [[1.5, 81], [3, 82]], 14: [[1.5, 82], [3, 77]], 15: [[2, 74]], 16: [[1.5, 79], [3, 82]], 17: [[1.5, 79], [3, 87]], 18: [[1.5, 85], [3, 81]], 19: [[2, 76]] }, D = { 20: [[0, 69], [1, 65], [1.5, 62], [2, 69], [3, 70]], 21: [[0, 69], [1.5, 65], [2, 62]], 22: [[0, 67], [1, 70], [2, 75], [3, 74]], 23: [[0, 73], [2, 69], [3, 64]] }; for (const b in A) for (const [q, m] of A[b]) box.push([b * 4 + q, m, 4, 0.3]); for (const b in D) for (const [q, m] of D[b]) box.push([b * 4 + q, m, 4, 0.56 - (b - 20) * 0.07]); }
-    const riddler = { id: "riddler", name: "The Riddler's Chamber", group: "Music", bpm: 54, beats: 4, bars: 24, loop: true, seed: 666, about: "The old Styx theme at 54 beats a minute, for cello, contrabass, choir, a worn music box and a distant bell.",
-      rack: { reverb: 0.5, room: 1.9, tail: 6.5, pre: 0.05, damp: 0.72, harsh: 0.12, lowcut: 27, highcut: 6200, tilt: -2, width: 1.15, gain: -3.5 },
+    // ---------- The Riddler's Chamber as a DOS game would have played it: FM sound card, layered saws, eight-bit drums. Same theme, same slow 54
+    const RIFF = [[[0, 0], [0.5, 0], [1.5, 1], [2, 0], [3, 6], [3.5, 5]], [[0, 0], [0.5, 0], [1.5, 3], [2, 1], [3, 0], [3.5, -1]]], at = (a, b) => Array.from({ length: b - a }, (_, i) => a + i), up = (r, lo) => { while (r < lo) r += 12; return r; };
+    const chug = (bars, lo, v) => bars.flatMap((b) => RIFF[b & 1].map(([q, iv], i) => [b * 4 + q, up(ROOT[b], lo) + iv, i === 3 ? 0.9 : 0.46, v * (q === 0 || q === 3 ? 1 : 0.78)]));
+    const hits = (bars, list) => bars.flatMap((b) => list.map(([q, m, v]) => [b * 4 + q, m, 0.5, v]));
+    const chords = (bars, pick, v) => bars.map((b) => [b * 4, PAD[ROOT[b]][pick] - (pick === 2 ? 12 : 0), 4.05, v(b)]);
+    const riddler = { id: "riddler2", name: "The Riddler's Chamber", group: "Music", bpm: 54, beats: 4, bars: 24, loop: true, seed: 93, about: "In the game. The Styx theme as a 1993 sound card would have played it: FM guitar and bass, layered saws, eight-bit drums. Slow on purpose.",
+      rack: { reverb: 0.32, room: 1.8, tail: 4.8, pre: 0.05, damp: 0.72, harsh: 0.1, lowcut: 30, highcut: 5200, tilt: -1.5, drive: 0.04, age: 0.28, width: 0.95, gain: -5.5 },
       tracks: [
-        { name: "Cello", inst: "cello", gain: 1.5, pan: -0.12, send: 0.5, human: 0.35, p: { press: 0.55, speed: 0.5, place: 0.13, vib: 0.42, vibRate: 4.3, rasp: 0.38, body: 0.75, size: 1, attack: 0.16, release: 0.5 }, notes: cello },
-        { name: "Contrabass", inst: "cello", gain: -5, pan: 0.15, send: 0.3, human: 0.2, p: { press: 0.62, speed: 0.45, place: 0.17, vib: 0.1, vibRate: 3.4, rasp: 0.5, body: 0.8, size: 1.7, attack: 0.7, release: 1.1 }, notes: bass },
-        { name: "Choir", inst: "choir", gain: -5, pan: 0, send: 0.9, human: 0.5, p: { vowel: 0.32, voices: 4, apart: 18, breath: 0.22, size: 1.12, vib: 0.3, attack: 1.3, release: 1.9 }, notes: choir },
-        { name: "Crawling bass", inst: "pluck", gain: 3.5, pan: -0.25, send: 0.35, human: 0.3, p: { bright: 0.28, decay: 2.6, place: 0.22, nail: 0.18, body: 0.75, size: 1.5, buzz: 0.12, detune: 4 }, notes: crawl },
-        { name: "Music box", inst: "tine", gain: 5, pan: 0.35, send: 0.8, human: 0.5, p: { decay: 3.4, soft: 2, wood: 0.5, works: 0.2, wear: 14, slow: 0.12 }, notes: box },
-        { name: "Drum", inst: "skin", gain: 3.5, pan: 0, send: 0.6, human: 0.2, p: { decay: 2, drop: 0.3, soft: 0.85, slack: 0.25, room: 0.5, double: 0 }, notes: [[12, 26, 1, 0.45], [16, 26, 1, 0.55], [32, 26, 1, 0.5], [46, 33, 1, 0.35], [47, 33, 1, 0.45], [48, 26, 1, 0.8], [51, 26, 1, 0.35], [56, 22, 1, 0.65], [59, 26, 1, 0.35], [64, 31, 1, 0.65], [68, 27, 1, 0.6], [72, 33, 1, 0.7], [75, 33, 1, 0.4], [94, 33, 1, 0.3], [95, 33, 1, 0.38]] },
-        { name: "Bowed metal", inst: "metal", gain: -4.5, pan: -0.4, send: 0.9, human: 0.3, p: { parts: 11, wide: 0.45, bend: 0.55, rough: 0.22, restless: 0.35, attack: 3, release: 4.5 }, notes: [[10, 57, 4, 0.6], [40, 51, 3, 0.7], [68, 51, 4, 0.75], [88, 51, 3, 0.6]] },
-        { name: "Bell", inst: "bell", gain: -4, pan: 0.5, send: 1, human: 0, p: { decay: 11, soft: 1.6, beat: 0.5, crack: 0, hum: 0.8 }, notes: [[0, 38, 8, 0.6], [48, 38, 8, 0.7], [80, 33, 8, 0.45]] },
-        { name: "Chamber air", inst: "air", gain: -11, pan: 0.2, send: 0.6, human: 0, p: { narrow: 6, wander: 0.5, rate: 0.14, second: 0.3, gust: 0.6, dark: 0.55, attack: 6, release: 7 }, notes: [[0, 55, 44, 0.6], [46, 50, 46, 0.6]] },
+        { name: "Lead", inst: "saws", gain: 2.5, pan: -0.08, send: 0.5, human: 0.12, p: SET("saws", "Mourning lead"), notes: cello },
+        { name: "Bass", inst: "fm", gain: 1, pan: 0, send: 0.12, human: 0.1, p: SET("fm", "Finger bass"), notes: [...chug(at(0, 12), 31, 0.66), ...chug(at(12, 20), 31, 0.85), ...at(20, 24).map((b) => [b * 4, up(ROOT[b], 31), 3.7, 0.55])] },
+        { name: "Guitar, muted", inst: "fm", gain: 6, pan: -0.45, send: 0.2, human: 0.15, p: SET("fm", "Muted guitar"), notes: chug(at(12, 20), 38, 0.8) },
+        { name: "Guitar, held", inst: "fm", gain: -1.5, pan: 0.4, send: 0.4, human: 0.15, p: SET("fm", "Distorted guitar"), notes: [[8, 43, 3.6, 0.5], [12, 45, 3.6, 0.55], ...[12, 14, 16, 17, 18].map((b) => [b * 4, up(ROOT[b], 38), b === 16 || b === 17 ? 3.8 : 7.6, 0.72])] },
+        { name: "Cellar strings", inst: "saws", gain: -8.5, pan: 0.1, send: 0.8, human: 0.3, p: SET("saws", "Cellar strings"), notes: [0, 1, 2].flatMap((k) => chords(at(2, 24), k, (b) => (b < 12 ? 0.5 : b < 20 ? 0.66 : 0.55))) },
+        { name: "Synthetic voices", inst: "fm", gain: -3, pan: -0.2, send: 1, human: 0.3, p: SET("fm", "Synthetic voices"), notes: [[0, 50, 7, 0.4], [4, 56, 5, 0.34], [40, 63, 3.6, 0.45], [44, 61, 3.6, 0.45], [68, 63, 3.8, 0.55], [72, 61, 7.6, 0.55], [88, 63, 3.6, 0.45], [92, 61, 3.4, 0.4]] },
+        { name: "Cold bell", inst: "fm", gain: 5.5, pan: 0.45, send: 0.8, human: 0.3, p: SET("fm", "Cold bell"), notes: box.map(([b, m, d, v]) => [b, m, 1.5, Math.min(0.75, v * 1.35)]) },
+        { name: "Kick", inst: "thump", gain: 4, pan: 0, send: 0.2, human: 0.08, p: SET("thump", "Kick"), notes: [...hits(at(4, 12), [[0, 29, 0.7], [2.5, 29, 0.42]]), ...hits(at(12, 20), [[0, 29, 0.9], [0.5, 29, 0.55], [2.5, 29, 0.7], [3.5, 29, 0.5]]), ...hits([20, 22], [[0, 29, 0.5]])] },
+        { name: "Crypt snare", inst: "thump", gain: 8, pan: 0.06, send: 0.75, human: 0.08, p: SET("thump", "Crypt snare"), notes: [...hits([5, 7, 9, 11], [[2, 50, 0.5]]), ...hits(at(12, 20), [[2, 50, 0.8]]), [79.5, 50, 0.3, 0.5]] },
+        { name: "Low toms", inst: "thump", gain: 5, pan: -0.3, send: 0.6, human: 0.1, p: SET("thump", "Low tom"), notes: [[14, 38, 1, 0.4], [15, 33, 1, 0.5], [46, 40, 1, 0.6], [46.5, 38, 1, 0.6], [47, 35, 1, 0.7], [47.5, 31, 1, 0.75], [63, 38, 1, 0.55], [63.5, 33, 1, 0.65], [78.5, 38, 1, 0.6], [79, 33, 1, 0.75], [94, 33, 1, 0.4], [95, 31, 1, 0.5]] },
+        { name: "Rusty cymbal", inst: "thump", gain: 5, pan: 0.5, send: 0.7, human: 0.1, p: SET("thump", "Rusty cymbal"), notes: [[16, 40, 1, 0.4], [48, 40, 1, 0.75], [64, 40, 1, 0.6], [80, 40, 1, 0.5]] },
       ] };
     const catacombs = { id: "catacombs", name: "The Catacombs", group: "Music", bpm: 44, beats: 4, bars: 16, loop: true, seed: 79, about: "No melody. Two contrabasses that hardly move, closed mouths, metal, and air from somewhere below.",
       rack: { reverb: 0.62, room: 2.4, tail: 9, pre: 0.07, damp: 0.76, harsh: 0.15, lowcut: 27, highcut: 5200, tilt: -3, width: 1.3, gain: -2 },
@@ -1879,7 +1904,7 @@
   // ---------- Nine lives ----------
   function die(why) {
     if (P.dead) return; P.dead = 1.7; G.lives--; G.livesT = 5; G.shake = 0.3; G.fadeTo = 1; P.rope = null;
-    if (why === "water") { Snd.fx("splash"); for (let i = 0; i < 18; i++) parts.push({ x: P.x + rnd(-0.3, 0.3), y: P.y, z: P.z + rnd(-0.3, 0.3), vx: rnd(-1.4, 1.4), vy: rnd(2, 5), vz: rnd(-1.4, 1.4), life: 0.9, c: UI.moon, g: 9 }); say("COLD HANDS PULL HIM UNDER."); } else if (why === "drain") { Snd.fx("splash"); say("THE RIVER GOES ON WITHOUT HIM."); } else if (why === "hand") { Snd.fx("hurt"); say("THE DRAIN CLOSES ITS FINGERS."); } else { Snd.fx("caught"); G.haunt = 34; G.hw = 1.2; say("A SACK. A KNOT. THE LAMP GOES OUT."); }
+    if (why === "water") { Snd.fx("splash"); for (let i = 0; i < 18; i++) parts.push({ x: P.x + rnd(-0.3, 0.3), y: P.y, z: P.z + rnd(-0.3, 0.3), vx: rnd(-1.4, 1.4), vy: rnd(2, 5), vz: rnd(-1.4, 1.4), life: 0.9, c: UI.moon, g: 9 }); say("COLD HANDS PULL HIM UNDER."); } else if (why === "hand") { Snd.fx("hurt"); say("THE DRAIN CLOSES ITS FINGERS."); } else { Snd.fx("caught"); G.haunt = 34; G.hw = 1.2; say("A SACK. A KNOT. THE LAMP GOES OUT."); }
     glitchNow("tape");
   }
   function respawn() {
@@ -2193,7 +2218,7 @@
     const near = (x, z, r) => (P.x - x) ** 2 + (P.z - z) ** 2 < r * r; P.place = LV ? -1 : placeOf(P.x, P.z, P.y); G.zone = zoneNow(); const W1 = { cata: 0.12, home: 0.06, alley: 1.2, roof: 1.5, harbour: 1.35, dark: 1.7, sewer: 0.15, tavern: 0.05, church: 1.15, street: 0.9 }[G.zone]; G.wz += (W1 - G.wz) * Math.min(1, dt); G.gloom += (({ home: 0.5, alley: 0.3, dark: 0.42, church: 0.85, roof: 1.1, street: 0.82, harbour: 0.95, tavern: 0.7 }[G.zone] || 0.8) - G.gloom) * Math.min(1, dt * 0.8);
     P.noise = Math.max(0, P.noise - dt * 12); const v = Math.hypot(P.vx, P.vz); if (!P.air && !P.rope) P.noise = Math.max(P.noise, P.sneaking || P.tired > 0 ? 0.4 : P.sprint ? 8 : v > 3 ? 5 : v > 1 ? 2.2 : 0); P.lit += (lightLevel(P.x, P.y + 0.3, P.z) * (G.zone === "alley" ? 0.2 : 1) - P.lit) * Math.min(1, dt * 4); P.hid = G.zone === "alley" || (P.lit < 0.24 && (P.sneaking || v < 0.3)); P.hidK += ((P.hid ? 1 : 0) - P.hidK) * Math.min(1, dt * 2.5); if (P.tired > 0 && Math.floor(P.tired / 0.42) !== Math.floor((P.tired + dt) / 0.42)) Snd.fx("pant");
     if (G.eat) stepEat(dt); else if (!P.air && !P.rope && !P.dead && P.stun <= 0 && !P.sprint && !folk.some((k) => k.mad > 0 && Math.hypot(k.x - P.x, k.z - P.z) < 3.5)) for (const f of fish) if (!f.got && near(f.x, f.z, 0.95) && Math.abs(P.y - f.y) < 0.4) { G.eat = { f, t: f.k > 0.02 && !f.milk ? 1.1 + f.k * 4.7 : 0, n: -1 }; G.place = f.name; G.placeT = 4; P.vx = P.vz = 0; P.press = false; Snd.fx("sniff"); if (P.place >= 0) for (const k of folk) if (k.place === P.place && k.kind !== "sleeper" && !f.milk) { const q = Math.hypot(k.x - P.x, k.z - P.z); if (k.heed && q < 5.5) { k.stay += 2; if (R() < (k.kind === "keeper" ? 0.7 : 0.16) * k.temper) { k.warn = 1.6 + R() * 1.4; k.vt = 0.3; k.said = 0; stand(k); } } } }
-    checks.forEach((c, i) => { if (near(c.x, c.z, 1.9) && Math.abs(P.y - c.y) < 0.8) { if (G.check !== i || !c.lit) { if (!c.lit) { Snd.fx("soul"); sparkle(c.lx, c.ly + 0.6, c.lz, pk("#5ab8ff"), 16); G.place = c.name; G.placeT = 4; G.lives = Math.min(9, G.lives + 1); } c.lit = true; G.check = i; store(); } } });
+    checks.forEach((c, i) => { if (near(c.x, c.z, c.r || 1.9) && Math.abs(P.y - c.y) < 0.8) { if (G.check !== i || !c.lit) { if (!c.lit) { Snd.fx("soul"); sparkle(c.lx, c.ly + 0.6, c.lz, pk("#5ab8ff"), 16); G.lives = Math.min(9, G.lives + 1); } c.lit = true; G.check = i; store(); } } });
     if (G.t > 6 && !G.msg && !G.eat) for (const h of hints) if (!h.done && near(h.x, h.z, h.r) && Math.abs(P.y - h.y) < 1.6) { h.done = true; say(h.t, 6); break; }
     for (const r of rats) stepRat(r, dt); const here0 = LV; if (here0 === 0 || P.y > -6) { if (here0) useWorld(0); let fi = 0; for (const f of folk) { fi++; if (!farFolk(f, dt, fi)) stepFolk(f, dt); } for (const c of crows) stepCrow(c, dt); for (const s of strays) stepStray(s, dt); for (const g of ghosts) stepGhost(g, dt); stepTrail(dt); P.seen = 0; let ki = 0; for (const k of catchers) { ki++; if (!farCatcher(k, dt, ki)) stepCatcher(k, dt); if (Math.hypot(k.x - P.x, k.z - P.z) < 18) P.seen = Math.max(P.seen, k.mode === "chase" || k.mode === "wind" ? 1 : Math.max(k.see * 0.8, k.mode === "track" || k.mode === "search" ? 0.3 : 0)); } for (const f of folk) if (f.mad > 0) P.seen = Math.max(P.seen, 0.85);
     if (P.y < -3 && P.y > -12) for (const g of grates) { const u = ((time + g.ph) % 4.4) / 4.4, was = g.up; g.up = u < 0.6 ? (u > 0.45 ? 0.16 + Math.sin(time * 30) * 0.03 : 0) : u < 0.66 ? mixn(0.16, 1, (u - 0.6) / 0.06) : u < 0.84 ? 1 : 1 - (u - 0.84) / 0.16; const d = Math.hypot(P.x - g.x, P.z - g.z); if (was < 0.3 && g.up >= 0.3 && d < 10) Snd.fx("hand", clamp(1.1 - d / 10, 0.1, 1), pan(g)); if (g.up > 0.5 && d < 0.55 && P.y < SF + 0.8 && P.inv <= 0) die("hand"); }
@@ -2385,7 +2410,7 @@
     coffin: { w: 0.46, h: 0.38, l: 1.15, dip: 0.09, sink: 0, roll: 0.05 }, barrel: { w: 0.46, h: 0.5, l: 0.46, dip: 0.12, sink: 0.22, roll: 0.09 }, crate: { w: 0.6, h: 0.42, l: 0.6, dip: 0.1, sink: 0.12, roll: 0.06 },
   }, LANES = [[14.1, 2.1], [17.45, 2.85], [20.65, 2.15], [23.9, 2.75]], wood = [], DECK = ["raft", "log", "coffin", "raft", "barrel", "beam", "crate", "log", "coffin", "raft"];
   let deal = 0;
-  function refit(m) { const k = DECK[deal++ % DECK.length]; m.kind = k; m.t = WOODS[k]; m.seed = (deal * 0.37) % 1; m.down = 0; m.told = false; m.lantern = k === "raft"; }
+  function refit(m) { const k = DECK[deal++ % DECK.length]; m.kind = k; m.t = WOODS[k]; m.seed = (deal * 0.37) % 1; m.down = 0; m.on = 0; m.lantern = k === "raft"; }
   function startRiver() {
     wood.length = 0; riverSolids.length = 0; deal = 0; for (const s of WORLDS[1].solids) if (s.x1 > RIVER.x0 - 1.5 && s.x0 < RIVER.x1 + 0.5 && s.z1 > RIVER.z0 - 0.5 && s.z0 < RIVER.z1 + 4 && s.y0 < CF) riverSolids.push(s);
     for (let i = 0; i < 44; i++) { const lane = i % 4, m = { lane, ph: i * 1.7, z: 93 + ((i >> 2) * 6.8 + lane * 2.9) % 75, x: LANES[lane][0], y: RIVER.y, vx: 0, vz: LANES[lane][1], load: 0, s: { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0, gx: 0, gz: 0, wood: true } }; refit(m); wood.push(m); riverSolids.push(m.s); } moveWood(0);
@@ -2393,26 +2418,28 @@
   const overRiver = () => LV === 1 && P.x > RIVER.x0 && P.x < RIVER.x1 && P.z > RIVER.z0 && P.z < RIVER.z1;
   function moveWood(dt) {
     for (const m of wood) {
-      const ox = m.x, t = m.t; m.z += m.vz * dt; if (m.z > RIVER.z1 - 3.5) { m.z = RIVER.z0 + 0.4 - hash(m.ph, deal) * 1.5; refit(m); } m.x = LANES[m.lane][0] + Math.sin(m.z * 0.11 + m.ph) * 0.3; m.vx = dt ? (m.x - ox) / dt : 0; if (Math.abs(m.vx) > 3) m.vx = 0;
-      const on = P.ride === m; m.load += ((on ? 1 : 0) - m.load) * Math.min(1, dt * 5); m.down = on ? m.down + t.sink * dt : Math.max(0, m.down - dt * 0.4); const out = smooth(RIVER.z1 - 8, RIVER.z1 - 3.5, m.z) * 1.4, inn = (1 - smooth(92, 95, m.z)) * 0.9;
+      const ox = m.x, t = m.t; m.z += m.vz * dt; if (m.z > RIVER.z1 - 3.5) { m.z -= 74.8; refit(m); } m.x = LANES[m.lane][0] + Math.sin(m.z * 0.11 + m.ph) * 0.3; m.vx = dt ? (m.x - ox) / dt : 0; if (Math.abs(m.vx) > 3) m.vx = 0;
+      const on = P.ride === m; m.load += ((on ? 1 : 0) - m.load) * Math.min(1, dt * 5); m.on = on ? m.on + dt : 0; m.down = on ? m.down + (m.on > 1 ? t.sink * 1.7 * dt : 0) : Math.max(0, m.down - dt * 0.4);      // rotten wood holds for a second. Nothing warns him
+      const out = smooth(RIVER.z1 - 8, RIVER.z1 - 3.5, m.z) * 1.4, inn = (1 - smooth(92, 95, m.z)) * 0.9;
       m.y = RIVER.y + Math.sin(time * 1.5 + m.ph * 3) * 0.045 + Math.sin(time * 0.9 + m.z * 0.4) * 0.04 - m.load * t.dip - m.down - out - inn; m.roll = Math.sin(time * 1.2 + m.ph * 2) * t.roll + (on ? clamp((P.x - m.x) / t.w, -1, 1) * t.roll * 1.6 : 0); m.yaw = Math.sin(m.z * 0.16 + m.ph * 2) * 0.1;
       const s = m.s; s.x0 = m.x - t.w; s.x1 = m.x + t.w; s.z0 = m.z - t.l; s.z1 = m.z + t.l; s.y0 = m.y - 0.6; s.y1 = m.y + t.h;
     }
   }
   // Runs just before his own step: whatever he stands on takes him along, and goes on carrying him through a jump
   function stepRiver(dt) {
-    if (P.y > CF - 2 || P.x > 40) { P.ride = null; P.cx = P.cz = P.wet = 0; return; } moveWood(dt); const was = P.ride; P.ride = null;
+    if (P.y > CF - 2 || P.x > 40) { P.ride = null; P.cx = P.cz = 0; return; } moveWood(dt); const was = P.ride; P.ride = null;
     if (!P.air && !P.dead && overRiver()) for (const m of wood) { const s = m.s; if (P.x > s.x0 - 0.2 && P.x < s.x1 + 0.2 && P.z > s.z0 - 0.2 && P.z < s.z1 + 0.2 && Math.abs(P.y - s.y1) < 0.2) { P.ride = m; break; } }
+    if (P.air && !P.dead && P.vy < 0 && overRiver() && P.y > RIVER.y - 0.06) for (const m of wood) {      // an edge missed by a paw's width: the claws find it
+      const s = m.s, x = clamp(P.x, s.x0, s.x1), z = clamp(P.z, s.z0, s.z1); if (P.y > s.y1 + 0.05 || P.y < s.y1 - 0.45 || Math.hypot(P.x - x, P.z - z) > 0.45) continue;
+      P.x = x; P.z = z; P.y = s.y1; P.vy = 0; P.air = false; P.leap = false; P.dj = false; P.ride = m; Snd.fx("scrabble"); break; }
     const m = P.ride;
     if (m) { if (was !== m) { P.vx *= 0.12; P.vz *= 0.12;                // claws in
-        Snd.fx("wood", clamp(0.5 + m.t.l * 0.2, 0.4, 1)); for (let i = 0; i < 5; i++) splash(m.x + rnd(-m.t.w, m.t.w), m.z + rnd(-m.t.l, m.t.l)); } P.cx = m.vx; P.cz = m.vz; P.x += m.vx * dt; P.z += m.vz * dt; P.y = m.s.y1; P.wet = 0; if (m.down > 0.3 && !m.told) { m.told = true; say("IT IS GOING UNDER."); } }
+        Snd.fx("wood", clamp(0.5 + m.t.l * 0.2, 0.4, 1)); for (let i = 0; i < 5; i++) splash(m.x + rnd(-m.t.w, m.t.w), m.z + rnd(-m.t.l, m.t.l)); } P.cx = m.vx; P.cz = m.vz; P.x += m.vx * dt; P.z += m.vz * dt; P.y = m.s.y1; }
     else if (P.air) { P.x += (P.cx || 0) * dt; P.z += (P.cz || 0) * dt; }
-    else if (overRiver() && P.y < RIVER.y - 0.1) {                 // in the water: a few strokes, no more
-      if (!P.wet) { Snd.fx("splash"); for (let i = 0; i < 14; i++) splash(P.x + rnd(-0.4, 0.4), P.z + rnd(-0.4, 0.4)); } P.wet = (P.wet || 0) + dt; const f = RIVER.flow + 0.5; P.cx = 0; P.cz = f; P.z += f * dt; slack(1.7); P.hold = Math.min(P.hold, 0.02); P.noise = Math.max(P.noise, 4); if (Math.random() < dt * 30) splash(P.x + rnd(-0.3, 0.3), P.z + rnd(-0.3, 0.3)); if (P.wet > 2.1) die("water");
-    } else { P.cx = P.cz = 0; P.wet = Math.max(0, (P.wet || 0) - dt * 0.8); }
-    if (P.air && P.wet > 0) { P.wet += dt * 0.5; slack(2.6); } if (overRiver() && P.z > RIVER.z1 - 4.5 && P.y < RF - 0.1 && !P.dead) die("drain");
+    else { P.cx = P.cz = 0; }
+    if (!P.dead && overRiver() && P.y < RIVER.y - 0.06) { for (let i = 0; i < 14; i++) splash(P.x + rnd(-0.4, 0.4), P.z + rnd(-0.4, 0.4)); P.ride = null; die("water"); }       // the water does not give second chances
+    if (P.dead && overRiver()) { P.cx = 0; P.cz = RIVER.flow; P.z = Math.min(RIVER.z1 - 2, P.z + RIVER.flow * dt); P.vx *= 1 - dt * 4; P.vz *= 1 - dt * 4; }
   }
-  const slack = (top) => { const v = Math.hypot(P.vx, P.vz); if (v > top) { P.vx *= top / v; P.vz *= top / v; } };       // a wet cat is a slow cat
   const splash = (x, z) => parts.push({ x, y: RIVER.y + 0.02, z, vx: rnd(-0.7, 0.7), vy: rnd(0.8, 2.3), vz: RIVER.flow + rnd(-0.6, 0.6), life: rnd(0.25, 0.5), c: Math.random() < 0.5 ? UI.moon : pk("#6d8296"), g: 8 });
   function drawWood() {
     if (cam.y > CF - 1 || cam.x > 42) return;
