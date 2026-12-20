@@ -57,7 +57,7 @@
   const NEAR = 0.1;
   let faces = [null];
   // Every wall passes through these two scratch lists: nothing is allocated while drawing, so there is no garbage to collect later
-  const VA = new Float64Array(192), VB = new Float64Array(192); const faceMask = new Int32Array(8192), FP = new Float64Array(8192 * 15), FM = new Uint8Array(8192); let polyMask = -1;
+  const VA = new Float64Array(192), VB = new Float64Array(192); const faceMask = new Int32Array(8192), FP = new Float64Array(8192 * 15), FM = new Uint8Array(8192), FW = new Uint8Array(8192); let polyMask = -1, polyWorld = 0;
   function poly(pts, face) {
     const r = cam.r, u = cam.u, f = cam.f, X0 = cam.x, Y0 = cam.y, Z0 = cam.z; let n = pts.length, clip = false, V = VA;
     for (let i = 0, o = 0; i < n; i++, o += 3) { const p = pts[i], x = p[0] - X0, y = p[1] - Y0, z = p[2] - Z0, d = x * f[0] + y * f[1] + z * f[2]; V[o] = x * r[0] + y * r[1] + z * r[2]; V[o + 1] = x * u[0] + y * u[1] + z * u[2]; V[o + 2] = d; if (d < NEAR) clip = true; }
@@ -68,7 +68,7 @@
     if (n < 3) return; const F = cam.foc; let L = 0, R = 0, T = 0, B = 0;
     for (let i = 0, o = 0; i < n; i++, o += 3) { const w = 1 / V[o + 2], x = CX + V[o] * w * F, y = CY - V[o + 1] * w * F; V[o] = x; V[o + 1] = y; V[o + 2] = w; if (x < 0) L++; if (x > W) R++; if (y < 0) T++; if (y > VH) B++; }
     if (L === n || R === n || T === n || B === n) return;
-    const id = faces.length; if (id > 8190) return; faces.push(face); faceMask[id] = polyMask; FM[id] = face.mat; const q = id * 15, fn = face.n; FP[q] = face.ox; FP[q + 1] = face.oz; FP[q + 2] = face.ax; FP[q + 3] = face.az; FP[q + 4] = fn[0]; FP[q + 5] = fn[1]; FP[q + 6] = fn[2]; FP[q + 7] = face.y0; FP[q + 8] = face.len; FP[q + 9] = face.h; FP[q + 10] = face.seed; FP[q + 11] = face.h1; FP[q + 12] = face.h2; FP[q + 13] = face.skew; FP[q + 14] = face.hoop ? 1 : 0;
+    const id = faces.length; if (id > 8190) return; faces.push(face); faceMask[id] = polyMask; FM[id] = face.mat; FW[id] = polyWorld; const q = id * 15, fn = face.n; FP[q] = face.ox; FP[q + 1] = face.oz; FP[q + 2] = face.ax; FP[q + 3] = face.az; FP[q + 4] = fn[0]; FP[q + 5] = fn[1]; FP[q + 6] = fn[2]; FP[q + 7] = face.y0; FP[q + 8] = face.len; FP[q + 9] = face.h; FP[q + 10] = face.seed; FP[q + 11] = face.h1; FP[q + 12] = face.h2; FP[q + 13] = face.skew; FP[q + 14] = face.hoop ? 1 : 0;
     for (let i = 1; i < n - 1; i++) triG(V[0], V[1], V[2], V[i * 3], V[i * 3 + 1], V[i * 3 + 2], V[i * 3 + 3], V[i * 3 + 4], V[i * 3 + 5], id);
   }
   function triG(ax, ay, az, bx, by, bz, cx, cy, cz, id) {
@@ -490,7 +490,7 @@
   // =====================================================================
   //  WORLD: solids (collision, bucketed by map cell) + static polygons
   // =====================================================================
-  const M = { COBBLE: 1, BRICK: 2, TIMBER: 3, ROOF: 4, WOOD: 5, IRON: 6, LAMP: 7, SIDE: 8, CLOTH: 9, CRATE: 10, LEADS: 11, WATER: 12, AWNING: 13, HEMP: 14, CHURCH: 15, GRATE: 16, BONE: 17, SOUL: 18, STONE: 19, SEWER: 20, SWALL: 21, PLANK: 22, DIRT: 23, TWALL: 24, FIRE: 25, HULL: 26, PAPER: 27, CWALL: 28, CFLOOR: 29, OSSUARY: 30, NICHE: 31, RAPID: 32, FALL: 33, VOID: 34, SIGIL: 35, RUNE: 36 };
+  const M = { COBBLE: 1, BRICK: 2, TIMBER: 3, ROOF: 4, WOOD: 5, IRON: 6, LAMP: 7, SIDE: 8, CLOTH: 9, CRATE: 10, LEADS: 11, WATER: 12, AWNING: 13, HEMP: 14, CHURCH: 15, GRATE: 16, BONE: 17, SOUL: 18, STONE: 19, SEWER: 20, SWALL: 21, PLANK: 22, DIRT: 23, TWALL: 24, FIRE: 25, HULL: 26, PAPER: 27, CWALL: 28, CFLOOR: 29, MURAL: 30, DRIFT: 31, RAPID: 32, FALL: 33, VOID: 34, SIGIL: 35, RUNE: 36 };
   const CS = 7, MAPN = 24;                                       // one map character = 7 x 7 metres
   // Each level owns its walls, polygons and lamps. Only one of them is ever looked at: 0 the city, 1 the catacombs
   const newWorld = () => ({ solids: [], statics: [], lampsAll: [], buckets: Array.from({ length: (MAPN + 2) * (MAPN + 2) }, () => []), grid: null, built: false });
@@ -498,7 +498,8 @@
   const WORLDS = [newWorld(), newWorld()], NONE = []; let LV = 0, { solids, statics, lampsAll, buckets } = WORLDS[0];
   function useWorld(n) { LV = n; ({ solids, statics, lampsAll, buckets } = WORLDS[n]); }
   const bIdx = (x, z) => { const i = Math.floor(x / CS) + 1, j = Math.floor(z / CS) + 1; return i < 0 || j < 0 || i > MAPN + 1 || j > MAPN + 1 ? -1 : j * (MAPN + 2) + i; };
-  const solidsAt = (x, z) => { const i = bIdx(x, z); return i < 0 ? NONE : buckets[i]; };
+  const solidsAt = (x, z) => { if (LV === 1 && x > RIVER.x0 - 1 && x < RIVER.x1 && z > RIVER.z0 && z < RIVER.z1 + 3) return riverSolids; const i = bIdx(x, z); return i < 0 ? NONE : buckets[i]; };
+  const riverSolids = [];                                        // the river's own short list: its walls, and whatever happens to be floating past
   const centre = (p) => { const c = [0, 1, 2].map((i) => p.reduce((s, v) => s + v[i], 0) / p.length); return [c, Math.max(...p.map((v) => Math.sqrt((v[0] - c[0]) ** 2 + (v[1] - c[1]) ** 2 + (v[2] - c[2]) ** 2)))]; };
   let layer = 0;                                                 // 0 = above ground, 1 = sewers, 2 = catacombs
   function quad(p, f) { const [c, rad] = centre(p); statics.push({ p, f, c, rad, layer }); }
@@ -810,7 +811,7 @@
     for (const s of WORLDS[n].statics) { const i = Math.floor(s.c[0] / size) + 2, j = Math.floor(s.c[2] / size) + 2; if (s.rad > size * 1.3 || i < 0 || j < 0 || i >= N || j >= N) g.big.push(s); else g.cells[j * N + i].push(s); } return (WORLDS[n].grid = g);
   }
   // ---- Below ground, rays walk the letter map the way Wolfenstein's did: a square no ray reaches cannot be seen, and is not drawn
-  const PVS = new Uint8Array(52 * 52), seeable = (i, j) => ca(i, j) || (i === 2 && j > 13 && j < 23);
+  const PVS = new Uint8Array(52 * 52), seeable = (i, j) => ca(i, j) || (i === 2 && j > 13 && j < 27) || (i > 0 && i < 8 && j > 25 && j < 48) || (j === 40 && i > 7 && i < 11);
   function seeCells() {
     const ci = Math.floor(cam.x / KS), cj = Math.floor(cam.z / KS); if (!seeable(ci, cj)) return null; PVS.fill(0); const N = KN + 4, mark = (i, j) => { const o = (j + 2) * N + i + 2; PVS[o - N - 1] = PVS[o - N] = PVS[o - N + 1] = PVS[o - 1] = PVS[o] = PVS[o + 1] = PVS[o + N - 1] = PVS[o + N] = PVS[o + N + 1] = 1; }, base = Math.atan2(cam.f[0], cam.f[2]), wide = Math.atan(CX / cam.foc) * 1.25 + 0.1; mark(ci, cj);
     for (let k = 0; k <= 110; k++) { const a = base + (k / 55 - 1) * wide, dx = Math.sin(a), dz = Math.cos(a), sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, tx = Math.abs(KS / (dx || 1e-9)), tz = Math.abs(KS / (dz || 1e-9)); let i = ci, j = cj, nx = ((dx > 0 ? ci + 1 : ci) * KS - cam.x) / (dx || 1e-9), nz = ((dz > 0 ? cj + 1 : cj) * KS - cam.z) / (dz || 1e-9); for (let n = 0; n < 40; n++) { let t; if (nx < nz) { t = nx; nx += tx; i += sx; } else { t = nz; nz += tz; j += sz; } if (t > VIS || !seeable(i, j)) break; mark(i, j); } }
@@ -818,19 +819,20 @@
   }
   // The lights that matter this frame, the seven nearest of them for the shader
   function pickLamps(cx, cz) {
-    const deep = LV === 1;
-    const uy = cam.y < -2.2, ax = cx + cam.f[0] * 3, az = cz + cam.f[2] * 3, dd = (l) => (l.x - ax) ** 2 + (l.z - az) ** 2;
-    const pn = P.place; halosL = lampsAll.filter((l) => (l.room === undefined || l.room === pn || (pn === -1 && (l.x - cx) ** 2 + (l.z - cz) ** 2 < 220 && l.y < 2)) && (l.x - cam.x) ** 2 + (l.z - cam.z) ** 2 < 2300 && (deep || (l.y < -2) === uy)).map((l) => Object.assign({}, l, { f: (l.fire ? 0.85 + 0.2 * Math.sin(time * 13 + l.k) * Math.sin(time * 7.1) : l.moss ? 0.9 + 0.1 * Math.sin(time * 0.8 + l.k) : flick(l)) * l.p }));
+    const up = LV === 1 && cam.y > -5.5, deep = LV === 1 && !up, below = WORLDS[1].lampsAll, peek = LV === 0 && doorOpen() && cam.x < 62 && cam.x > 15 && Math.abs(cam.z - 49) < 40, all = LV === 0 ? (peek ? lampsAll.concat(below.filter((l) => l.y > -7)) : lampsAll) : up ? lampsAll.concat(WORLDS[0].lampsAll) : lampsAll; for (const l of below) l.low = true;
+    const uy = cam.y < -2.2 && LV === 0, ax = cx + cam.f[0] * 3, az = cz + cam.f[2] * 3, dd = (l) => (l.x - ax) ** 2 + (l.z - az) ** 2 + (deep ? (l.y - P.y - 1) ** 2 : 0);
+    const pn = P.place; halosL = all.filter((l) => (l.room === undefined || l.room === pn || (pn === -1 && (l.x - cx) ** 2 + (l.z - cz) ** 2 < 220 && l.y < 2)) && (l.x - cam.x) ** 2 + (l.z - cam.z) ** 2 < 2300 && (l.low || (l.y < -2) === (uy && LV === 0))).map((l) => Object.assign({}, l, { f: (l.fire ? 0.85 + 0.2 * Math.sin(time * 13 + l.k) * Math.sin(time * 7.1) : l.moss ? 0.9 + 0.1 * Math.sin(time * 0.8 + l.k) : flick(l)) * l.p }));
     for (const c of checks) if (c.lit && (c.x - cx) ** 2 + (c.z - cz) ** 2 < 900 && (deep ? c.y < -12 : c.y > -12 && (c.y < -2) === uy)) halosL.push({ x: c.lx, y: c.ly + 0.7, z: c.lz, c: [0.2, 0.55, 1.1], f: 0.4 + 0.06 * Math.sin(time * 9), soul: true });
     for (const k of catchers) if ((k.x - cx) ** 2 + (k.z - cz) ** 2 < 1500 && !deep && (k.y < -2) === uy) halosL.push({ x: k.lx, y: k.ly, z: k.lz, c: k.mode === "chase" ? [1, 0.3, 0.16] : k.form.c, f: (0.9 + 0.1 * Math.sin(time * 13)) * k.form.p, green: true });
     if (deep && RID.glow > 0.02) halosL.push({ x: RID.x, y: CF + COURT.top + 0.75, z: RID.z, c: [1, 0.42, 0.1], f: 1.9 * RID.glow * (0.85 + 0.15 * Math.sin(time * 2.1) + 0.05 * Math.sin(time * 7.3)), soul: true, dim: true });
     for (const g of ghosts) if (!deep && (g.x - cx) ** 2 + (g.z - cz) ** 2 < 600) halosL.push({ x: g.x, y: g.y + 0.5, z: g.z, c: [0.16, 0.5, 0.7], f: 0.35, soul: true });
+    if (deep && cam.y < CF - 2) for (const m of wood) if (m.lantern && Math.abs(m.z - cz) < 40) halosL.push({ x: m.x + (m.t.w - 0.21), y: m.y + m.t.h + 0.66, z: m.z - m.t.l + 0.15, c: [1, 0.62, 0.26], f: 0.95 + 0.1 * Math.sin(time * 8 + m.ph), k: m.ph });
     lamps = halosL.slice().sort((a, b) => dd(a) - dd(b)).slice(0, 7);
   }
   function buildStreet(cx, cz) {
     faces.length = 1; zb.fill(0); ids.fill(0);
-    const tx = CX / cam.foc, f = cam.f, r = cam.r, deep = LV === 1, opened = !deep && doorOpen(); if (!deep) setDoor(); const nearHole = !deep && HOLES.some((h) => (h[0] - cam.x) ** 2 + (h[1] - cam.z) ** 2 < 190), L0 = deep || cam.y > -2.4 || nearHole, L1 = deep || cam.y < -2.4 || nearHole;
-    pickLamps(cx, cz); const nL = lamps.length, G2 = WORLDS[LV].grid || makeGrid(LV), pvs = deep ? seeCells() : null;
+    const tx = CX / cam.foc, f = cam.f, r = cam.r, up = LV === 1 && cam.y > -5.5, deep = LV === 1 && !up, opened = doorOpen(); setDoor(); const nearHole = LV === 0 && HOLES.some((h) => (h[0] - cam.x) ** 2 + (h[1] - cam.z) ** 2 < 190), W1 = WORLDS[1], peek = LV === 0 && opened && cam.x > 20.4 && cam.x < 62 && Math.abs(cam.z - 49) < (cam.x - 18) * 2.2; let L0 = true, L1 = true;
+    pickLamps(cx, cz); const nL = lamps.length;
     // sectors: walk only the squares of the map in front of the camera, nearest rules first, then the polygons inside them
     const draw = (list) => { for (let q = 0; q < list.length; q++) {
       const s = list[q]; if (s.layer === 1 ? !L1 : !L0) continue; if (s.f.door && opened) continue; const c = s.c, rad = s.rad, x = c[0] - cam.x, z = c[2] - cam.z; if (x * x + z * z > (VIS + rad) * (VIS + rad)) continue;
@@ -839,9 +841,14 @@
       let m = 0; for (let k = 0; k < nL; k++) { const l = lamps[k], a = l.x - c[0], b = l.y - c[1], e = l.z - c[2], R2 = rad + 7.75; if (a * a + b * b + e * e < R2 * R2) m |= 1 << k; } polyMask = m;         // which lamps can reach this wall at all
       poly(s.p, s.f);
     } };
-    draw(G2.big); const S = G2.size, N = G2.n, half = S * 0.75, reach = VIS + half + G2.slack, g0 = Math.max(0, Math.floor((cam.x - reach) / S) + 2), g1 = Math.min(N - 1, Math.floor((cam.x + reach) / S) + 2), h0 = Math.max(0, Math.floor((cam.z - reach) / S) + 2), h1 = Math.min(N - 1, Math.floor((cam.z + reach) / S) + 2), pad = half + G2.slack, cf = Math.hypot(f[0], f[2]) || 1, fx = f[0] / cf, fz = f[2] / cf, wide = tx * 1.35 + 0.1;
-    for (let j = h0; j <= h1; j++) for (let i = g0; i <= g1; i++) { const list = G2.cells[j * N + i]; if (!list.length || (pvs && !pvs[j * N + i])) continue; const x = (i - 1.5) * S - cam.x, z = (j - 1.5) * S - cam.z, d = x * fx + z * fz; if (d < -pad || Math.abs(x * r[0] + z * r[2]) > Math.max(0, d) * wide + pad * 1.5) continue; draw(list); }
-    polyMask = -1; if (deep) return;
+    const world = (wn, door) => {                                  // door: seen from the stair, so only the squares that can be framed by the arch
+      polyWorld = wn; const G2 = WORLDS[wn].grid || makeGrid(wn), pvs = wn === 1 ? seeCells() : null; L0 = wn === 1 || LV === 1 || cam.y > -2.4 || nearHole; L1 = wn === 1 || (LV === 0 && (cam.y < -2.4 || nearHole));
+      let t0 = -9, t1 = 9; if (door) { const d = Math.max(0.4, 20.6 - cam.x); t0 = (47.6 - cam.z) / d; t1 = (50.4 - cam.z) / d; if (f[0] < -0.75) return; }
+      draw(G2.big); const S = G2.size, N = G2.n, half = S * 0.75, reach = VIS + half + G2.slack, g0 = Math.max(0, Math.floor((cam.x - reach) / S) + 2), g1 = Math.min(N - 1, Math.floor((cam.x + reach) / S) + 2), h0 = Math.max(0, Math.floor((cam.z - reach) / S) + 2), h1 = Math.min(N - 1, Math.floor((cam.z + reach) / S) + 2), pad = half + G2.slack, cf = Math.hypot(f[0], f[2]) || 1, fx = f[0] / cf, fz = f[2] / cf, wide = tx * 1.35 + 0.1;
+      for (let j = h0; j <= h1; j++) for (let i = g0; i <= g1; i++) { const list = G2.cells[j * N + i]; if (!list.length || (pvs && !pvs[j * N + i])) continue; const x = (i - 1.5) * S - cam.x, z = (j - 1.5) * S - cam.z, d = x * fx + z * fz; if (d < -pad || Math.abs(x * r[0] + z * r[2]) > Math.max(0, d) * wide + pad * 1.5) continue; if (door && (x < -pad || z < x * t0 - pad * 1.6 || z > x * t1 + pad * 1.6)) continue; draw(list); }
+    };
+    if (LV === 0) { world(0); if (peek) { polyWorld = 1; L0 = L1 = true; draw(W1.top); } } else { world(1); if (up) world(0, cam.x < 20.4); }
+    if (LV === 1) { polyWorld = 1; drawWood(); } polyWorld = 0; polyMask = -1; if (deep) return;
     // ropes to walk on
     for (const q of ropes) { if (cam.y < -2 || (q.a[0] - cam.x) ** 2 + (q.a[2] - cam.z) ** 2 > 1600) continue; const A = face([0, 1, 0], 14, [0, 0], 1, 0, 0, 1, 1, q.slick), n = 16; let a = ropePoint(q, 0); for (let i = 1; i <= n; i++) { const b = ropePoint(q, i / n), w = 0.035, dx = (b[2] - a[2]) / (q.len / n) * w, dz = -(b[0] - a[0]) / (q.len / n) * w; poly([[a[0] - dx, a[1], a[2] - dz], [a[0] + dx, a[1], a[2] + dz], [b[0] + dx, b[1], b[2] + dz], [b[0] - dx, b[1], b[2] - dz]], A); poly([[a[0], a[1] - 0.06, a[2]], [b[0], b[1] - 0.06, b[2]], b, a], A); a = b; } }
     // washing lines high overhead
@@ -859,13 +866,13 @@
       for (const y of [2, 2.7, 3.4]) { const c = X(y), h = 0.3; poly([[c - h, y, GIB[1] - h], [c + h, y, GIB[1] - h], [c + h, y + 0.05, GIB[1] - h], [c - h, y + 0.05, GIB[1] - h]], F); poly([[c - h, y, GIB[1] + h], [c + h, y, GIB[1] + h], [c + h, y + 0.05, GIB[1] + h], [c - h, y + 0.05, GIB[1] + h]], F); poly([[c + h, y, GIB[1] - h], [c + h, y, GIB[1] + h], [c + h, y + 0.05, GIB[1] + h], [c + h, y + 0.05, GIB[1] - h]], F2); poly([[c - h, y, GIB[1] - h], [c - h, y, GIB[1] + h], [c - h, y + 0.05, GIB[1] + h], [c - h, y + 0.05, GIB[1] - h]], F2); }
     }
   }
-  const doorOpen = () => G.fish >= MEALS;
+  const doorOpen = () => G.fish >= MEALS && WORLDS[1].built;         // and not before there is something behind it
 
   // Sky by view direction: moon, torn clouds, and a London skyline all the way round
   const MOON = norm([0.07, 0.215, 1]), MR = norm(cross([0, 1, 0], MOON)), MU = cross(MOON, MR), MSIZE = 0.085;
   function drawSky() {
-    if (LV === 1) { const q = pack(0, 0, 0); for (let i = 0; i < W * VH; i++) if (!ids[i]) buf[i] = q; return; }
-    if (cam.y < -2.4) { for (let i = 0; i < W * VH; i++) if (!ids[i]) buf[i] = pack(0, 4, 8); return; }
+    if (LV === 1 && cam.y < -5.5) { const o = cam.y < CF - 3, R = o ? 13 : 8, G2 = o ? 21 : 10, B = o ? 31 : 16; for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (ids[i]) continue; const b = ((y & 3) << 2) | (x & 3); buf[i] = (255 << 24) | (QT[(B << 4) | b] << 16) | (QT[(G2 << 4) | b] << 8) | QT[(R << 4) | b]; } return; }
+    if (cam.y < -2.4 && LV === 0) { for (let i = 0; i < W * VH; i++) if (!ids[i]) buf[i] = pack(0, 4, 8); return; }
     const F = cam.foc, f = cam.f, r = cam.r, u = cam.u;
     for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -898,18 +905,35 @@
     }
   }
   const ih = (a, b = 0) => { let h = Math.imul((a * 64) | 0, 374761393) ^ Math.imul((b * 64) | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };   // quick integer noise for the shader
-  const LA = new Float64Array(64), FOGC = new Int32Array(16), FTS = {}, LM2 = 127; let lowD = false, rowStep = 1;
+  const LA = new Float64Array(64), FOGC = new Int32Array(32), FTS = {}, LM2 = 127; let lowD = false, rowStep = 1;
   const fogTable = (D) => FTS[D] || (FTS[D] = Float32Array.from({ length: 1024 }, (_, i) => 1 - Math.exp(-Math.pow((i + 0.5) / 16 / D, 1.6))));
+  // Hand-laid rubble. Courses of uneven height, stones of uneven length, joints that wander: nothing here ever comes round again.
+  // Leaves in RK: height 0..1, slope along, slope up, two numbers belonging to this stone alone
+  const RK = new Float64Array(5), ST = Float32Array.from({ length: 8192 }, (_, i) => Math.sin((i + 0.5) / 8192 * Math.PI * 2)), SN = 8192 / (Math.PI * 2), sn = (x) => ST[(x * SN) & 8191];
+  // The pixel next door nearly always lies on the same stone, so the last stone is remembered: course, then stone
+  let kB = NaN, kS = NaN, kh1 = 0, kh2 = 0, kR = NaN, kRS = NaN, kOff = 0, kC = NaN, kCR = NaN, kCS = NaN, kw1 = 0, kw2 = 0, kM = -1, kId = 0, kI2 = 0;
+  function rock(a, b, sd) {
+    const y = b + 0.075 * sn(a * 1.3 + sd * 7 + 900) + 0.04 * sn(a * 3.7 + sd + 900), w = a + 0.07 * sn(b * 2.9 + sd * 9 + 900) + 0.03 * sn(b * 7.3 + a + 900), S = sd * 37.3, Bn = Math.floor(y / 1.1), f = y - Bn * 1.1;
+    if (Bn !== kB || S !== kS) { kB = Bn; kS = S; kh1 = 0.24 + ih(Bn, S) * 0.22; kh2 = kh1 + 0.22 + ih(Bn + 0.5, S + 9) * 0.22; }
+    let y0 = 0, y1 = kh1, n = 0; if (f > kh2) { y0 = kh2; y1 = 1.1; n = 2; } else if (f > kh1) { y0 = kh1; y1 = kh2; n = 1; }
+    const Rn = Bn * 3 + n; if (Rn !== kR || S !== kRS) { kR = Rn; kRS = S; kOff = ih(Rn, S + 3) * 1.7; }
+    const A = w + kOff, C = Math.floor(A / 1.7), g = A - C * 1.7; if (C !== kC || Rn !== kCR || S !== kCS) { kC = C; kCR = Rn; kCS = S; kw1 = 0.32 + ih(C, Rn + S) * 0.5; kw2 = kw1 + 0.3 + ih(Rn + S, C) * 0.42; kM = -1; }
+    let x0 = 0, x1 = kw1, m = 0; if (g > kw2) { x0 = kw2; x1 = 1.7; m = 2; } else if (g > kw1) { x0 = kw1; x1 = kw2; m = 1; }
+    if (m !== kM) { kM = m; kId = ih(C * 3 + m, Rn + S * 0.5); kI2 = ih(Rn - S, C * 3 + m); }
+    const id = kId, i2 = kI2, jt = 0.014 + i2 * 0.022, rd = 0.05 + id * 0.07, ea = g - x0, eb = x1 - g, ec = f - y0, ed = y1 - f, ex = ea < eb ? ea : eb, ey = ec < ed ? ec : ed; let e = ex < ey ? ex : ey, gx = 0, gy = 0;
+    if (ex < rd && ey < rd) { const p = rd - ex, q = rd - ey, d = Math.sqrt(p * p + q * q) || 1e-6; e = rd - d; gx = p / d; gy = q / d; } else if (ex < ey) gx = 1; else gy = 1;
+    const t = (e - jt) / (0.05 + i2 * 0.05), h = t < 0 ? 0 : t > 1 ? 1 : t, sl = h > 0 && h < 1 ? 0.95 * (1 - h * 0.6) : 0; RK[0] = h * (0.82 + id * 0.18); RK[1] = (ea < eb ? -gx : gx) * sl; RK[2] = (ec < ed ? -gy : gy) * sl; RK[3] = id; RK[4] = i2;
+  }
   // The "pixel shader": once per visible pixel, from depth and face id
   function shadeStreet(cat) {
     const F = cam.foc, f = cam.f, r = cam.r, u = cam.u, L = lamps, nL = L.length, T3 = Math.floor(time / 3.2), open = doorOpen();
-    const M0 = norm([0.25, 0.75, 0.6]), U = cam.y < -2.4 ? 1 : 0, FR0 = U ? 11 : 44, FG0 = U ? 24 : 58, FB0 = U ? 25 : 88, FD0 = U ? 15 : 21, wake = 0.22 + 0.78 * RID.glow, gl = G.gloom, cx0 = cat[0], cy0 = cat[1], cz0 = cat[2];
-    const deep = LV === 1, FR = deep ? 8 : FR0, FG = deep ? 10 : FG0, FB = deep ? 16 : FB0, FD = deep ? 19 : FD0, FT = fogTable(FD), camX = cam.x, camY = cam.y, camZ = cam.z, tm = time, f0 = f[0], f1 = f[1], f2 = f[2], r0 = r[0], r1 = r[1], r2 = r[2];
-    for (let q = 0; q < nL; q++) { const l = L[q], o = q * 7; LA[o] = l.x; LA[o + 1] = l.y; LA[o + 2] = l.z; LA[o + 3] = l.f; LA[o + 4] = l.c[0]; LA[o + 5] = l.c[1]; LA[o + 6] = l.c[2]; } for (let b = 0; b < 16; b++) FOGC[b] = (255 << 24) | (QT[(FB << 4) | b] << 16) | (QT[(FG << 4) | b] << 8) | QT[(FR << 4) | b];
+    const M0 = norm([0.25, 0.75, 0.6]), U = cam.y < -2.4 && LV === 0 ? 1 : 0, FR0 = U ? 11 : 44, FG0 = U ? 24 : 58, FB0 = U ? 25 : 88, FD0 = U ? 15 : 21, wake = 0.22 + 0.78 * RID.glow, gl = G.gloom, cx0 = cat[0], cy0 = cat[1], cz0 = cat[2];
+    const onRiver = LV === 1 && cam.y < CF - 3, FR1 = onRiver ? 13 : 8, FG1 = onRiver ? 21 : 10, FB1 = onRiver ? 31 : 16, FT0 = fogTable(FD0), FT1 = fogTable(onRiver ? 31 : 19), camX = cam.x, camY = cam.y, camZ = cam.z, tm = time, f0 = f[0], f1 = f[1], f2 = f[2], r0 = r[0], r1 = r[1], r2 = r[2];
+    for (let q = 0; q < nL; q++) { const l = L[q], o = q * 7; LA[o] = l.x; LA[o + 1] = l.y; LA[o + 2] = l.z; LA[o + 3] = l.f; LA[o + 4] = l.c[0]; LA[o + 5] = l.c[1]; LA[o + 6] = l.c[2]; } for (let b = 0; b < 16; b++) { FOGC[b] = (255 << 24) | (QT[(FB0 << 4) | b] << 16) | (QT[(FG0 << 4) | b] << 8) | QT[(FR0 << 4) | b]; FOGC[16 + b] = (255 << 24) | (QT[(FB1 << 4) | b] << 16) | (QT[(FG1 << 4) | b] << 8) | QT[(FR1 << 4) | b]; }
     for (let y = 0; y < VH; y += rowStep) { const b = (CY - y - 0.5) / F, e0 = f0 + u[0] * b, e1 = f1 + u[1] * b, e2 = f2 + u[2] * b, by = (y & 3) << 2; for (let x = 0; x < W; x++) {
       const i = y * W + x, id = ids[i];
       if (!id) continue;
-      const dep = 1 / zb[i], fog0 = FT[dep > 63.9 ? 1023 : (dep * 16) | 0]; if (fog0 > 0.985) { buf[i] = FOGC[by | (x & 3)]; continue; }       // lost in the fog: no need to ask what it was
+      const deep = FW[id] === 1, dep = 1 / zb[i], fog0 = (deep ? FT1 : FT0)[dep > 63.9 ? 1023 : (dep * 16) | 0]; if (fog0 > 0.985) { buf[i] = FOGC[(deep ? 16 : 0) | by | (x & 3)]; continue; }       // lost in the fog: no need to ask what it was
       if (lowD && dep > 8 && x & 1 && ids[i - 1] === id) { buf[i] = buf[i - 1]; continue; }                                                               // the old "low detail" switch, for distant things on slow machines
       const a = (x + 0.5 - CX) / F, dx = e0 + r0 * a, dy = e1 + r1 * a, dz = e2 + r2 * a;
       const wx = camX + dx * dep, wy = camY + dy * dep, wz = camZ + dz * dep;
@@ -970,24 +994,27 @@
         case 17: R = 170; Gg = 164; B = 148; break;
         case 25: { const q = wy - FP[o7 + 7], f1 = Math.sin(al * 9 + tm * 7) * 0.12 + Math.sin(al * 17 - tm * 11) * 0.08 + 0.75 - Math.abs(al - 0.9) * 0.7; if (q < f1) { const z = 1 - q / f1; er = 255; eg = 90 + z * 130; eb = 20 + z * 60; } else { R = 20; Gg = 14; B = 12; er = 26; eg = 8; } break; }
         case 12: { const w1 = Math.sin(wx * 2.3 + tm * 1.3) * 0.5 + Math.sin(wz * 3.1 - tm * 1.7 + wx) * 0.5, w2 = Math.sin(wz * 2.2 + tm * 1.1) * 0.5 + Math.sin(wx * 3.7 + tm * 1.9) * 0.5; nx = w1 * 0.16; nz = w2 * 0.16; const l = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nx *= l; ny = l; nz *= l; R = 10; Gg = 18; B = 22; wet = 1.6; shin = 26; if (w1 + w2 > 1.35) { eg = 26; er = 14; eb = 32; } break; }
-        case 28: {                                            // rough blocks, no two alike; damp creeps up from the floor
-          const fl = fny < -0.5, y2 = fl ? wz : wy, row = Math.floor(y2 / 0.3), A = fl ? wx : al, uu = A / 0.56 + (row & 1) * 0.5 + ih(row, 7) * 0.4, cl = Math.floor(uu), v = y2 / 0.3 - row, u0 = uu - cl, hh = ih(cl, row), gp = !far && (v < 0.1 + hh * 0.07 || u0 < 0.05 + hh * 0.04), k = (gp ? 0.38 : 0.62 + hh * 0.5) * (v > 0.82 ? 1.12 : 1);
-          R = 74 * k; Gg = 72 * k; B = 74 * k; if (hh > 0.86) { R *= 0.82; Gg *= 0.95; B *= 0.82; } if (!gp && !far) { nx += (ih(cl, row + 9) - 0.5) * 0.14; nz += (ih(row, cl + 5) - 0.5) * 0.14; ny += (v - 0.5) * 0.16; } wet = gp ? 0.05 : 0.14; shin = 14; break;
+        case 28: {                                            // rubble, laid by hand. Looked up twice close by: once to learn how deep the joint is, once where the eye then really lands
+          const flat = fny < -0.6 || fny > 0.7, A = flat ? wx : wx * FP[o7 + 2] + wz * FP[o7 + 3], Bq = flat ? wz : wy, sd = Math.round((wx * nx + wy * ny + wz * nz) * 2 + 0.21) * 0.61; let a1 = A, b1 = Bq, vn = -(dx * nx + dy * ny + dz * nz);
+          rock(A, Bq, sd); if (dep < 7.5 && vn > 0.1 && RK[0] < 0.75) { if (vn < 0.3) vn = 0.3; const q = (0.1 * (1 - RK[0])) / vn; a1 += (flat ? dx : dx * FP[o7 + 2] + dz * FP[o7 + 3]) * q; b1 += (flat ? dz : dy) * q; rock(a1, b1, sd); }
+          const h = RK[0], id1 = RK[3], g0 = RK[1], g1 = RK[2], blot = sn(900 + A * 0.37 + sd * 5 + sn(900 + Bq * 0.9 + A * 0.21) * 1.3) * sn(900 + Bq * 0.63 - A * 0.17 + sd), gr = far ? 0.5 : ih(Math.floor(a1 * 22), Math.floor(b1 * 22 + sd * 9)); let k = (0.2 + 0.8 * h) * (0.66 + id1 * 0.4 + (gr - 0.5) * 0.2) * (1 + blot * 0.24);
+          if (!far && h > 0.9 && Math.abs(sn(900 + a1 * 3.1 + id1 * 40 + sn(900 + b1 * 7 + id1 * 20) * 0.9) - b1 * 0.2 % 1) < 0.035 && id1 > 0.55) k *= 0.55;                                     // cracked stones
+          R = 80 * k; Gg = 78 * k; B = 80 * k; if (id1 < 0.22) { R *= 1.12; Gg *= 0.94; B *= 0.78; } else if (id1 < 0.34) { R *= 0.86; Gg *= 0.94; B *= 0.9; } const seep = blot > 0.42 ? (blot - 0.42) * 1.6 : 0; R *= 1 - seep * 0.5; Gg *= 1 - seep * 0.22; B *= 1 - seep * 0.4;
+          if (flat) { nx += g0 + (id1 - 0.5) * 0.22; nz += g1; } else { nx += FP[o7 + 2] * (g0 + (id1 - 0.5) * 0.2); nz += FP[o7 + 3] * (g0 + (id1 - 0.5) * 0.2); ny += g1 + (RK[4] - 0.5) * 0.26; } { const l = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz); nx *= l; ny *= l; nz *= l; } wet = h > 0.8 ? 0.12 + seep * 1.5 : 0; shin = 15; break;
         }
-        case 29: { const row = Math.floor(wz / 0.72), uu = wx / 0.86 + (row & 1) * 0.5 + ih(row) * 0.3, cl = Math.floor(uu), v = wz / 0.72 - row, u0 = uu - cl, hh = ih(cl, row), gp = !far && (v < 0.06 || u0 < 0.05), pud = Math.sin(wx * 0.9 + 1.3) * Math.sin(wz * 0.7) + Math.sin(wx * 0.31 - wz * 0.43) * 0.6; let k = gp ? 0.4 : 0.66 + hh * 0.4; if (pud > 0.75 && fny > 0.5) { k *= 0.45; nx = Math.sin(wx * 4 + tm * 1.2) * 0.04; nz = Math.sin(wz * 5 - tm) * 0.04; wet = 1.7; shin = 44; } else { wet = gp ? 0 : 0.55; nx = (hh - 0.5) * 0.16; nz = (ih(row, cl) - 0.5) * 0.16; } R = 70 * k; Gg = 70 * k; B = 74 * k; break; }
-        case 30: {                                          // skulls in rows, thigh bones stacked between them
-          const q = wy - CF, t = q / 0.7, tr = Math.floor(t), v = (t - tr) * 0.7, dk0 = 0.9 - clamp((q - 1.4) * 0.16, 0, 0.35);
-          if (v < 0.36) { const uu = al / 0.32 + (tr & 1) * 0.5, cl = Math.floor(uu), hh = ih(cl, tr + 3), sx = (uu - cl - 0.5) * 0.32, sy = v - 0.185 + (hh - 0.5) * 0.03, w = 0.138 - Math.max(0, -sy) * 0.3, d = (sx * sx) / (w * w) + (sy * sy) / 0.0285; if (d < 1 && hh > 0.06) { const ex = Math.abs(sx) - 0.053, ey = sy + 0.004, hole = !far && (ex * ex + ey * ey < 0.0014 || (Math.abs(sx) < 0.017 && sy < -0.045 && sy > -0.09) || (sy < -0.108 && Math.abs(((sx * 36) % 1 + 1) % 1 - 0.5) > 0.3)), k = (0.62 + hh * 0.36) * dk0 * (1 - d * 0.3); if (hole) { R = 11; Gg = 9; B = 9; } else { R = 178 * k; Gg = 164 * k; B = 130 * k; nx += sx * 4 * FP[o7 + 2]; nz += sx * 4 * FP[o7 + 3]; ny += sy * 4; } } else { R = 13; Gg = 11; B = 11; } }
-          else { const rw = Math.floor((v - 0.36) / 0.0849), uu = al / 0.095 + (rw & 1) * 0.5, cl = Math.floor(uu), hh = ih(cl, rw + tr * 9), sx = uu - cl - 0.5, sy = ((v - 0.36) / 0.0849) % 1 - 0.5, d = sx * sx + sy * sy; const k = (0.5 + hh * 0.42) * dk0; if (d < 0.19) { const c = !far && d < 0.02 ? 0.35 : 1; R = 138 * k * c; Gg = 124 * k * c; B = 98 * k * c; } else { R = 12; Gg = 10; B = 10; } }
-          break;
+        case 30: {                                            // a procession painted on plaster, three hundred years of damp ago
+          const u0 = al, q = wy - (FP[o7 + 7] + u0 * FP[o7 + 9]), k0 = 0.78 + ih(Math.floor(wx * 13), Math.floor(wy * 13)) * 0.2, wear = Math.sin(u0 * 1.9 + q * 2.3) * Math.sin(q * 3.1 - u0 * 0.8) + (ih(Math.floor(u0 * 5), Math.floor(q * 5)) - 0.5) * 0.7, sd = FP[o7 + 10];
+          if (q < 0.32 || q > 2.72 || wear > 0.72) { rock(u0, wy, sd); const k = 0.3 + RK[0] * 0.45 + RK[3] * 0.2; R = 76 * k; Gg = 72 * k; B = 72 * k; ny += RK[2]; if (q >= 0.32 && q <= 2.72 && wear < 0.8) { R = 120 * k0; Gg = 108 * k0; B = 84 * k0; } break; }
+          R = 116 * k0; Gg = 96 * k0; B = 66 * k0; if (q < 0.46 || q > 2.58) { const z = Math.abs((((u0 * 3) % 1) + 1) % 1 - 0.5); if (z > (q < 0.46 ? (q - 0.32) * 3.5 : (2.72 - q) * 3.5)) { R = 94 * k0; Gg = 30 * k0; B = 24 * k0; } else { R = 40 * k0; Gg = 44 * k0; B = 58 * k0; } break; }
+          const c = Math.floor(u0 / 0.95), x1 = u0 - (c + 0.5) * 0.95, t = ih(c, sd * 30), y1 = q - 0.5, cat2 = c % 4 === 2;
+          if (cat2) { const by1 = y1 - 0.42, body = (x1 * x1) / 0.07 + (by1 * by1) / 0.075 < 1 && y1 > 0.06, head = (x1 - 0.2) ** 2 + (y1 - 0.8) ** 2 < 0.024, ear = y1 > 0.88 && y1 < 1.06 && Math.abs(Math.abs(x1 - 0.2) - 0.09) < (1.06 - y1) * 0.42, tail = Math.abs(x1 + 0.28 + Math.sin(y1 * 5) * 0.07) < 0.03 && y1 > 0.15 && y1 < 1.1; if (body || head || ear || tail) { R = 17; Gg = 16; B = 20; if (head && (Math.abs(x1 - 0.14) < 0.018 || Math.abs(x1 - 0.26) < 0.018) && Math.abs(y1 - 0.82) < 0.016) { er = 120; eg = 92; eb = 12; } } else { const hr = Math.hypot(x1 - 0.2, y1 - 0.8); if (hr < 0.3 && hr > 0.25) { R = 150 * k0; Gg = 110 * k0; B = 34 * k0; } } break; }
+          const w1 = 0.13 + Math.max(0, 1.2 - y1) * 0.15, robe = y1 < 1.25 && Math.abs(x1 + Math.sin(y1 * 3 + t * 6) * 0.02) < w1, hd = (x1 / 0.105) ** 2 + ((y1 - 1.42) / 0.14) ** 2 < 1, hood = (x1 / 0.17) ** 2 + ((y1 - 1.42) / 0.23) ** 2 < 1, staff = Math.abs(x1 - 0.33) < 0.016 && y1 < 1.8, lant = t > 0.5 && (x1 - 0.33) ** 2 + (y1 - 1.8) ** 2 < 0.006;
+          if (hd) { R = 148 * k0; Gg = 138 * k0; B = 112 * k0; if ((Math.abs(Math.abs(x1) - 0.042) < 0.022 && Math.abs(y1 - 1.44) < 0.026) || (Math.abs(x1) < 0.045 && Math.abs(y1 - 1.335) < 0.012)) { R = 22; Gg = 16; B = 16; } } else if (hood || robe) { const fold = Math.sin(x1 * 46 + y1 * 2) > 0.5 ? 0.7 : 1; if (t < 0.34) { R = 92 * fold; Gg = 30 * fold; B = 26 * fold; } else if (t < 0.67) { R = 34 * fold; Gg = 44 * fold; B = 62 * fold; } else { R = 48 * fold; Gg = 50 * fold; B = 34 * fold; } } else if (lant) { R = 190; Gg = 150; B = 60; } else if (staff) { R = 40; Gg = 28; B = 20; } break;
         }
-        case 31: {                                            // shelves for the dead, three high; some are still in
-          const q = wy - CF, th = 0.94, tr = Math.floor(q / th), v = q - tr * th, uu = al / 1.75 + (tr & 1) * 0.0, cl = Math.floor(uu), u0 = (uu - cl) * 1.75, hh = ih(cl + FP[o7 + 10] * 40, tr + 2), inn = tr < 3 && v > 0.16 && v < 0.78 - (u0 - 0.875) ** 2 * 0.16 && u0 > 0.14 && u0 < 1.61;
-          if (inn) { R = 9; Gg = 9; B = 12; const z = v - 0.16; if (hh > 0.45 && !far) { const s = u0 - 0.36, d = s * s + (z - 0.13) ** 2; if (d < 0.0125) { const e = Math.abs(s) - 0.035, h0 = e * e + (z - 0.135) ** 2 < 0.0007; R = h0 ? 8 : 104; Gg = h0 ? 7 : 96; B = h0 ? 7 : 78; } else if (u0 > 0.5 && u0 < 1.5 && z < 0.1 + 0.05 * Math.sin(u0 * 21)) { const k = hh > 0.75 ? 0.6 : 0.85; R = 92 * k; Gg = 84 * k; B = 72 * k; if (hh > 0.75) { R = 52; Gg = 46; B = 46; } } } else if (hh < 0.1) { if (((u0 - 1.1) ** 2 < 0.0004 || (u0 - 1.17) ** 2 < 0.0004) && (z - 0.2) ** 2 < 0.0005 && Math.sin(tm * 0.7 + hh * 70) > 0.2) { er = 170; eg = 120; eb = 20; } } }
-          else { const row = Math.floor(wy / 0.31), a = al / 0.58 + (row & 1) * 0.5, c = Math.floor(a), gp = !far && (wy / 0.31 - row < 0.1 || a - c < 0.05), k = (gp ? 0.42 : 0.62 + ih(c, row) * 0.4) * (tr < 3 && Math.abs(v - 0.14) < 0.03 ? 1.35 : 1); R = 78 * k; Gg = 74 * k; B = 72 * k; wet = 0.25; shin = 18; } break;
-        }
-        case 32: { const v = tm * 3.4, s1 = Math.sin(wz * 5.1 + Math.sin((wx - v) * 0.9) * 1.6), s2 = Math.sin((wx - v) * 1.7 + Math.sin(wz * 2.3) * 2), s3 = ih(Math.floor((wx - v) * 5), Math.floor(wz * 9)), near = clamp(1 - (wx - 9) / 7, 0, 1), m = s1 * 0.5 + s2 * 0.5; nx = s2 * 0.2; nz = s1 * 0.2; const l = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nx *= l; ny = l; nz *= l; R = 12; Gg = 22; B = 26; wet = 1.9; shin = 22; const fo = m + s3 * 0.5 + near * 0.9; if (fo > 0.98) { const k = Math.min(1, (fo - 0.98) * 2.4); R = 12 + 130 * k; Gg = 22 + 140 * k; B = 26 + 146 * k; er = 9 * k; eg = 12 * k; eb = 15 * k; } break; }
-        case 33: { const a = wz * 7, v = wy * 1.6 + tm * 7, s = ih(Math.floor(a + Math.sin(wy * 2 + wz) * 0.7), Math.floor(v)) * 0.6 + ih(Math.floor(a * 2.3), Math.floor(v * 0.7 + 3)) * 0.5, e = Math.abs(wz - FP[o7 + 1]), k = clamp(0.25 + s * 0.8 + (e > 1.5 ? 0.25 : 0), 0, 1); R = 34 + 118 * k; Gg = 44 + 124 * k; B = 52 + 126 * k; er = 7 * k; eg = 11 * k; eb = 15 * k; wet = 0.8; shin = 14; break; }
+        case 31: { const top = fny > 0.6, c0 = top ? (Math.abs(FP[o7 + 2]) > 0.7 ? (wz - FP[o7 + 1]) : (wx - FP[o7])) : wy - FP[o7 + 7], g = ih(Math.floor(c0 * 17 + sn(al * 2.1) * 0.6 + FP[o7 + 10] * 40), Math.floor(al * 0.9 + FP[o7 + 10] * 9)), pl = Math.abs((((c0 * 3.4) % 1) + 1) % 1 - 0.5) > 0.46, kn = ((al * 1.7 + FP[o7 + 10] * 5) % 1 - 0.5) ** 2 + (((c0 * 5) % 1 + 1) % 1 - 0.5) ** 2 < 0.012, k = (pl ? 0.4 : kn ? 0.55 : 0.68 + g * 0.45); R = 94 * k; Gg = 74 * k; B = 58 * k; wet = pl ? 0.1 : 0.8; shin = 20; if (!top && c0 < 0.12) { R *= 0.5; Gg *= 0.62; B *= 0.5; } break; }
+        case 29: { const row = Math.floor(wz / 0.72), uu = wx / 0.86 + (row & 1) * 0.5 + ih(row) * 0.3, cl = Math.floor(uu), v = wz / 0.72 - row, u0 = uu - cl, hh = ih(cl, row), gp = !far && (v < 0.06 || u0 < 0.05), pud = sn(wx * 0.9 + 1.3) * sn(wz * 0.7) + sn(wx * 0.31 - wz * 0.43) * 0.6; let k = gp ? 0.4 : 0.66 + hh * 0.4; if (pud > 0.75 && fny > 0.5) { k *= 0.45; nx = sn(wx * 4 + tm * 1.2) * 0.04; nz = sn(wz * 5 - tm) * 0.04; wet = 1.7; shin = 44; } else { wet = gp ? 0 : 0.55; nx = (hh - 0.5) * 0.16; nz = (ih(row, cl) - 0.5) * 0.16; } R = 70 * k; Gg = 70 * k; B = 74 * k; break; }
+        case 32: { const v = tm * 2.5, p = wz - v, e = Math.abs(wx - 15.75), s1 = sn(wx * 2.3 + sn(p * 0.55) * 1.9), s2 = sn(p * 1.15 + sn(wx * 1.1 + p * 0.2) * 2.1), s3 = ih(Math.floor(p * 2.6), Math.floor(wx * 7 + sn(p * 0.8) * 2)), big = sn(wz * 0.5 - tm * 1.1 + wx * 0.25), near = clamp(1 - (wz - 94) / 11, 0, 1), side = e > 11 ? (e - 11) * 0.5 : 0, m = s1 * 0.4 + s2 * 0.45 + big * 0.22; nx = s1 * 0.2 + s2 * 0.08; nz = s2 * 0.22 + big * 0.14; const l = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nx *= l; ny = l; nz *= l; const sw = 0.5 + 0.5 * m; R = 12; Gg = 30; B = 36; er = 2 + sw * 5; eg = 8 + sw * 13; eb = 13 + sw * 18; wet = 2.2; shin = 18; const fo = m + s3 * 0.5 + near * 1.1 + side; if (fo > 0.8) { const k = Math.min(1, (fo - 0.8) * 1.5) * (0.5 + s3 * 0.5); R = 12 + 130 * k; Gg = 30 + 140 * k; B = 36 + 140 * k; er += 26 * k; eg += 34 * k; eb += 40 * k; } break; }
+        case 33: { const a = wx * 5, v = wy * 1.3 + tm * 8, s = ih(Math.floor(a + sn(wy * 1.6 + wx) * 0.8), Math.floor(v)) * 0.55 + ih(Math.floor(a * 2.3), Math.floor(v * 0.7 + 3)) * 0.5, k = clamp(0.22 + s * 0.8 + sn(wx * 1.3 + tm * 0.8) * 0.12, 0, 1); R = 34 + 122 * k; Gg = 44 + 128 * k; B = 52 + 130 * k; er = 24 * k; eg = 34 * k; eb = 42 * k; wet = 0.8; shin = 14; break; }
         case 34: R = 5; Gg = 5; B = 7; if (FP[o7 + 10]) { er = 22; eg = 31; eb = 54; } break;
         case 36: { const q = wy - FP[o7 + 7], k = 0.7 + ih(Math.floor(wy * 9), Math.floor(al * 11) + FP[o7 + 10] * 50) * 0.35; R = 62 * k; Gg = 60 * k; B = 64 * k; if (q > 0.18 && q < 1.32) { const g = Math.floor((q - 0.18) / 0.228), gx = Math.floor((Math.abs(al) / 0.13) * 2.4), gy = Math.floor((((q - 0.18) / 0.228) % 1) * 5); if (gx < 2 && gy > 0 && ih(gx + g * 5, gy + FP[o7 + 10] * 60) > 0.42) { const s = wake * (0.75 + 0.25 * Math.sin(tm * 2.4 - q * 4 + FP[o7 + 10] * 9)); er = 235 * s; eg = 104 * s; eb = 24 * s; R *= 0.4; } } break; }
         case 35: {                                            // five lines of writing run from the stones to the mark in the middle
@@ -1013,7 +1040,7 @@
       if (fny > 0.5 && FM[id] !== 12 && FM[id] !== 32) { const h = cy0 - wy; if (h > -0.15 && h < 6) { const sx = (wx - cx0) / 0.3, sz = (wz - cz0) / 0.3, d = sx * sx + sz * sz; if (d < 1.3) { const m = h > 0.3 ? (d < 1 ? 0.12 : 1) : 0.3 + Math.min(1, d) * 0.7; R *= m; Gg *= m; B *= m; wet *= m; } } }
       const mo = deep ? 0 : Math.max(0, nx * M0[0] + ny * M0[1] + nz * M0[2]);
       const dk = wy < -1.75 ? 0.95 : gl; let lr = (0.18 + (wy < -1.75 ? 0 : mo * 0.22)) * dk + flash * 0.5, lg = (0.22 + (wy < -1.75 ? 0.02 : mo * 0.3)) * dk + flash * 0.55, lb = (0.35 + (wy < -1.75 ? -0.06 : mo * 0.45)) * dk + flash * 0.65, s0 = 0, s1 = 0, s2 = 0;
-      if (deep) { const a = 0.8 + ny * 0.2 + Math.max(0, -(nx * dx + ny * dy + nz * dz)) * 0.25; lr = 0.235 * a; lg = 0.275 * a; lb = 0.37 * a; }         // below, only a breath of blue: enough to guess at a wall
+      if (deep) { const a = 0.8 + ny * 0.2 + Math.max(0, -(nx * dx + ny * dy + nz * dz)) * 0.25; const cold = onRiver ? 1.45 : 1; lr = 0.235 * a * cold; lg = 0.275 * a * cold; lb = 0.37 * a * cold; }         // below, only a breath of blue: enough to guess at a wall
       for (let m = faceMask[id] & LM2; m; m &= m - 1) {
         const o = (31 - Math.clz32(m & -m)) * 7, lx = LA[o] - wx, ly = LA[o + 1] - wy, lz = LA[o + 2] - wz, d2 = lx * lx + ly * ly + lz * lz; if (d2 > 60) continue;
         const di = 1 / (Math.sqrt(d2) + 1e-4), nl = (nx * lx + ny * ly + nz * lz) * di, at = (LA[o + 3] * (1 - d2 * 0.0166667)) / (1 + 0.3 * d2), k = ((nl > 0 ? nl : nl < -0.2 ? 0 : 0.04) + 0.05) * at * 4.6, c0 = LA[o + 4], c1 = LA[o + 5], c2 = LA[o + 6];
@@ -1022,7 +1049,7 @@
       }
       if (wet && !U && !deep) { const hx = MOON[0] - dx, hy = MOON[1] - dy, hz = MOON[2] - dz, nh = (nx * hx + ny * hy + nz * hz) / Math.sqrt(hx * hx + hy * hy + hz * hz); if (nh > 0.9) { const s = Math.pow(nh, shin * 1.5) * 0.36 * wet; s0 += s * 0.5; s1 += s * 0.64; s2 += s * 0.84; } }
       let cr = R * lr + er + s0 * 230, cg = Gg * lg + eg + s1 * 230, cb = B * lb + eb + s2 * 230;
-      let fog = fog0; const gy = deep ? wy + 20 : wy < -2.2 ? wy + 6 : wy; if (gy < 1.1 && dep > 2.5) { fog += smooth(1.1, -0.4, gy) * (0.5 + 0.5 * Math.sin(wx * 0.9 + wz * 0.5 + tm * 0.7) * Math.sin(wz * 0.8 - tm * 0.4)) * 0.36 * smooth(2.5, 8, dep); if (fog > 1) fog = 1; }
+      const FR = deep ? FR1 : FR0, FG = deep ? FG1 : FG0, FB = deep ? FB1 : FB0; let fog = fog0; const gy = deep ? (wy < -21 ? wy + 25.6 : wy < -12 ? wy + 20 : 9) : wy < -2.2 ? wy + 6 : wy; if (gy < 1.1 && dep > 2.5) { fog += smooth(1.1, -0.4, gy) * (0.5 + 0.5 * sn(wx * 0.9 + wz * 0.5 + tm * 0.7) * sn(wz * 0.8 - tm * 0.4)) * 0.36 * smooth(2.5, 8, dep); if (fog > 1) fog = 1; }
       cr += (FR - cr) * fog; cg += (FG - cg) * fog; cb += (FB - cb) * fog; const bb = by | (x & 3);
       buf[i] = (255 << 24) | (QT[((cb > 255 ? 255 : cb < 0 ? 0 : cb | 0) << 4) | bb] << 16) | (QT[((cg > 255 ? 255 : cg < 0 ? 0 : cg | 0) << 4) | bb] << 8) | QT[((cr > 255 ? 255 : cr < 0 ? 0 : cr | 0) << 4) | bb];
     } }
@@ -1036,7 +1063,8 @@
   //  THE CATACOMBS OF ST. MEW'S. Straight on from chapter one: the church
   //  door opens on a stair, and the stair goes down under the sewers.
   //  Same letter map as the city, but four times finer: 3.5 x 3.5 metres.
-  //  . tunnel   b bone walk   x crypt   : hall   ~ the stream   R round court
+  //  . tunnel   b burial walk   x crypt   R round court
+  //  West of the map, five metres deeper, runs the river. There is no way on but the wood it carries.
   // =====================================================================
   const CF = -20, KS = 3.5, KN = 48, CATA = [
     "                                                ", "                                                ",
@@ -1050,21 +1078,23 @@
     "                          xxxx                  ", "              xxxx        xxxx                  ",
     "              xxxx        xxxx                  ", "              xxxx         .                    ",
     "              xxxx  ..............              ", "                .   .            .              ",
-    "            .bbbbbbbb            .              ", "  .         .       .            .              ",
-    "  .         .       .            .              ", "  .         .       .            .              ",
-    "  ::::::::: .       .            .              ", "  :::::::::..       .            .              ",
-    "  :::::::::     .   .            .              ", "  ~~~~~~~~~     .   .        RRRRRRRRR          ",
-    "  ~~~~~~~~~     .bbb.        RRRRRRRRR          ", "  :::::::::     .   .        RRRRRRRRR          ",
-    "  :::::::::......   .        RRRRRRRRR          ", "  :::::::::     .   .bbbbbbbbRRRRRRRRR          ",
-    "    .           .   .        RRRRRRRRR          ", "    .           .   .        RRRRRRRRR          ",
-    "    .     bbbbbb.   .....    RRRRRRRRR          ", "    .     b     .   .   .    RRRRRRRRR          ",
-    "    . xxx b     .   .   .        .              ", "    . xxx.b     .   .   . xxxx   .              ",
-    "    . xxx b     ......... xxxx   .              ", "    .     b     .       . xxxx   .              ",
-    "    .bbbbbbbbbbbb       .  .     .              ", "                        .bbbbbbbbb              ",
+    "            .bbbbbbbb            .              ", "            .       .            .              ",
+    "            .       .            .              ", "            .       .            .              ",
+    "           xxx      .            .              ", "           xxx      .            .              ",
+    "           xxx  .   .            .              ", "                .   .        RRRRRRRRR          ",
+    "                .bbb.        RRRRRRRRR          ", "                .   .        RRRRRRRRR          ",
+    "                .   .        RRRRRRRRR          ", "                .   .bbbbbbbbRRRRRRRRR          ",
+    "                .   .        RRRRRRRRR          ", "                .   .        RRRRRRRRR          ",
+    "           .bbbbb   .....    RRRRRRRRR          ", "           .    .   .   .    RRRRRRRRR          ",
+    "           ..xx .   .   .        .              ", "           . xx .   .   . xxxx   .              ",
+    "           .    ......... xxxx   .              ", "           .    .       . xxxx   .              ",
+    "           .bbbbb       .  .     .              ", "                        .bbbbbbbbb              ",
     "                                                ", "                                                ",
     "                                                ", "                                                "];
-  const ca = (i, j) => { const c = CATA[j] && CATA[j][i]; return c === " " || !c ? "" : c; }, CEIL = { ".": 3.1, b: 2.8, x: 3.7, ":": 6, "~": 6 };
-  const COURT = { x: 33.5 * KS, z: 33.5 * KS, r: 15.75, top: 1.4, r1: 7 }, INLET = { x: 7, z: 105, end: 38.5, z0: 101.5, z1: 108.5, w: CF - 0.3 };
+  const ca = (i, j) => { const c = CATA[j] && CATA[j][i]; return c === " " || !c ? "" : c; }, CEIL = { ".": 3.1, b: 2.8, x: 3.7 };
+  const COURT = { x: 33.5 * KS, z: 33.5 * KS, r: 15.75, top: 1.4, r1: 7 };
+  const RF = 0.48 - 79 * 0.33, RIVER = { x0: 3.5, x1: 28, z0: 91.1, z1: 168, y: RF - 0.35, flow: 2.5, isle: [26, 28, 140.4, 143.1] }, busts = [], skullsIn = [];
+  const TORCH = [[15, 36, 3], [16, 35, 0], [12, 24, 1], [15, 22, 2], [20, 24, 0], [17, 18, 0], [20, 32, 1], [18, 40, 2], [11, 38, 1], [13, 42, 2], [14, 38, 0], [12, 28, 2], [26, 33, 3], [22, 33, 2], [18, 30, 3], [24, 38, 0], [26, 20, 3], [28, 15, 3], [33, 24, 0], [28, 43, 2], [28, 41, 2], [33, 41, 1], [20, 37, 1], [16, 31, 1]], torchAt = new Set(TORCH.map((t) => t.join()));
   const torches = [];
   function torch(x, y, z, nx, nz, p = 1) {                         // an iron arm out of the wall, a rag and a flame
     const fx = x + nx * 0.34, fz = z + nz * 0.34; torches.push({ x: fx, y: y + 0.14, z: fz, k: torches.length }); lampsAll.push({ x: fx + nx * 0.12, y: y + 0.3, z: fz + nz * 0.12, c: [1, 0.5, 0.17], p: 1.15 * p, k: lampsAll.length, fire: true });
@@ -1080,75 +1110,113 @@
     const W0 = 49; quad([[20.4, 0.48, 47.85], [21, 0.48, 47.85], [21, 0.48, 50.15], [20.4, 0.48, 50.15]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3));
     for (const s of [-1, 1]) { quad([[20.4, 0.48, W0 + s * 1.15], [21, 0.48, W0 + s * 1.15], [21, 1.9, W0 + s * 1.15], [20.4, 1.9, W0 + s * 1.15]], face([0, 0, -s], 19, [20, 49], 1, 0, 0, 1, 1, 0.3)); for (let k = 0; k < 4; k++) { const a = 1.15 - k * 0.2875, b = a - 0.2875; quad([[20.4, ARCH(a), W0 + s * a], [21, ARCH(a), W0 + s * a], [21, ARCH(b), W0 + s * b], [20.4, ARCH(b), W0 + s * b]], face(norm([0, -1, -s]), 19, [20, 49], 1, 0, 0, 1, 1, 0.3)); } }
   };
-  // In the city there is only the front of the church: a slab in the arch, and when that has gone, the dark behind it
+  // The city knows the church front, the slab in the arch, and the floor of the first few steps behind it
   (function buildChurchDoor() {
-    churchFront(21, 1, 15, 13, 42, 56); quad([[21, 0, 47.85], [21, 0, 50.15], [21, 3.42, 50.15], [21, 3.42, 47.85]], face([1, 0, 0], 15, [21, 49], 0, 1, 0, 14, 13, 0, { door: true })); doorway(); quad([[20.4, 0, 47.8], [20.4, 0, 50.2], [20.4, 3.5, 50.2], [20.4, 3.5, 47.8]], face([1, 0, 0], 34, [21, 49], 0, 1, 0, 1, 1, 0));
-    churchDoor = solid(20.4, 21, 0, 3.4, 47.85, 50.15); solid(7, 20.4, -3, 18, 42, 56); solid(20.4, 21, -3, 18, 42, 47.85); solid(20.4, 21, -3, 18, 50.15, 56); solid(20.4, 21, 3.42, 18, 47, 51); solid(20.4, 21, -3, 0.48, 47.85, 50.15);
+    churchFront(21, 1, 15, 13, 42, 56); quad([[21, 0, 47.85], [21, 0, 50.15], [21, 3.42, 50.15], [21, 3.42, 47.85]], face([1, 0, 0], 15, [21, 49], 0, 1, 0, 14, 13, 0, { door: true }));
+    churchDoor = solid(20.4, 21, 0, 3.4, 47.85, 50.15); solid(7, 15, -3, 18, 42, 56); solid(15, 20.4, -3, 18, 42, 47.25); solid(15, 20.4, -3, 18, 50.75, 56); solid(15, 20.4, 3.6, 18, 47, 51); solid(15, 20.4, -5, -2.22, 47.25, 50.75, 0.5, 0); solid(20.4, 21, -3, 18, 42, 47.85); solid(20.4, 21, -3, 18, 50.15, 56); solid(20.4, 21, 3.42, 18, 47, 51); solid(20.4, 21, -3, 0.48, 47.85, 50.15);
   })();
-  // ----- Everything below is built by the load screen, a few rows at a time, the first time he goes down
+  // ----- Everything below is built in the background, a few rows per frame, once the fifth meal is eaten. The slab moves when it is ready
   function* buildCatacombs() {
-    layer = 2; const W0 = 49; churchFront(20.4, -1, 28, 4.4, 47.25, 50.75); doorway(); quad([[21, 0, 47.8], [21, 0, 50.2], [21, 3.5, 50.2], [21, 3.5, 47.8]], face([-1, 0, 0], 34, [21, 49], 0, 1, 0, 1, 1, 1));
-    solid(20.4, 21, -6, 18, 42, 47.85); solid(20.4, 21, -6, 18, 50.15, 56); solid(20.4, 21, 3.42, 18, 47, 51); solid(20.4, 21, -6, 0.48, 47.85, 50.15); solid(21, 22, -6, 18, 42, 56);
+    layer = 2; const W0 = 49; churchFront(20.4, -1, 28, 4.4, 47.25, 50.75); doorway();
+    solid(20.4, 21, -6, 18, 42, 47.85); solid(20.4, 21, -6, 18, 50.15, 56); solid(20.4, 21, 3.42, 18, 47, 51); solid(20.4, 21, -6, 0.48, 47.85, 50.15); solid(21, 36, -3, 0, 36, 62); for (const [k, w] of [[0, 2.4], [1, 1.7], [2, 1]]) solid(21, 21 + w, 0, 0.16 + k * 0.16, 49 - 2.2 + k * 0.3, 49 + 2.2 - k * 0.3);            // a little of the street, so nobody notices the seam
+   
     solid(7, 20.4, -9, 18, 42, 47.25); solid(10.5, 20.4, -9, 18, 50.75, 56); solid(-2, 7, -9, 30, 42, 56); solid(7, 20.4, 5, 18, 47, 51);
 
     // ----- the stair. He walks on a ramp; the eye sees every step
     const stair = (o, dx, dz, n, run, rise, y0) => {               // o: the two ends of the top edge
       for (let k = 0; k < n; k++) { const a = k * run, b = a + run, y = y0 - (k + 1) * rise, P2 = (e, d) => [o[e][0] + dx * d, o[e][1] + dz * d], q = (p, h) => [p[0], h, p[1]]; quad([q(P2(0, a), y), q(P2(1, a), y), q(P2(1, b), y), q(P2(0, b), y)], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3)); quad([q(P2(0, a), y), q(P2(1, a), y), q(P2(1, a), y + rise), q(P2(0, a), y + rise)], face([dx, 0, dz], 28, o[0], dz ? 1 : 0, dx ? 1 : 0, 0, 4, 4, 0.9)); }
     };
-    const LY = 0.48 - 15 * 0.33, n2 = 47, r2 = (LY - CF) / n2, ZE = 50.75 + n2 * 0.63; stair([[20.4, 47.25], [20.4, 50.75]], -1, 0, 15, 0.66, 0.33, 0.48); stair([[7, 50.75], [10.5, 50.75]], 0, 1, n2, 0.63, r2, LY);
-    solid(10.5, 20.4, -9, LY - 0.1, 47.25, 50.75, 0.5, 0); solid(7, 10.5, -9, LY, 47.25, 50.75); solid(7, 10.5, CF - 3, LY - 0.1, 50.75, ZE, 0, -r2 / 0.63); solid(7, 10.5, CF - 3, CF, ZE - 0.2, 80.6);
-    quad([[7, LY, 47.25], [10.5, LY, 47.25], [10.5, LY, 50.75], [7, LY, 50.75]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3)); quad([[7, CF, ZE], [10.5, CF, ZE], [10.5, CF, 80.5], [7, CF, 80.5]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3));
+    const LY = 0.48 - 15 * 0.33, n2 = 64, r2 = (LY - RF) / n2, ZE = 50.75 + n2 * 0.63; stair([[20.4, 47.25], [20.4, 50.75]], -1, 0, 15, 0.66, 0.33, 0.48); stair([[7, 50.75], [10.5, 50.75]], 0, 1, n2, 0.63, r2, LY);
+    solid(10.5, 20.4, -9, LY - 0.1, 47.25, 50.75, 0.5, 0); solid(7, 10.5, -9, LY, 47.25, 50.75); solid(7, 10.5, RF - 3, LY - 0.1, 50.75, ZE, 0, -r2 / 0.63); solid(7, 10.5, RF - 3, RF, ZE - 0.2, 91.2);
+    quad([[7, LY, 47.25], [10.5, LY, 47.25], [10.5, LY, 50.75], [7, LY, 50.75]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3)); quad([[7, RF, ZE], [10.5, RF, ZE], [10.5, RF, 91.1], [7, RF, 91.1]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.3));
     const slab = (a, b, ya, yb, hh, n, o, ax, az) => quad([[a[0], ya - 0.4, a[1]], [b[0], yb - 0.4, b[1]], [b[0], yb + hh, b[1]], [a[0], ya + hh, a[1]]], face(n, 28, o, ax, az, 0, 99, 9, 0.3)), H3 = 3.5;
     slab([10.5, 47.25], [20.4, 47.25], LY, 0.48, H3 + 0.6, [0, 0, 1], [7, 47], 1, 0); slab([10.5, 50.75], [20.4, 50.75], LY, 0.48, H3 + 0.6, [0, 0, -1], [7, 50], 1, 0); slab([7, 47.25], [10.5, 47.25], LY, LY, H3 + 0.6, [0, 0, 1], [7, 47], 1, 0); slab([7, 47.25], [7, 50.75], LY, LY, H3 + 0.6, [1, 0, 0], [7, 47], 0, 1);
-    slab([7, 50.75], [7, ZE], LY, CF, H3, [1, 0, 0], [7, 47], 0, 1); slab([10.5, 50.75], [10.5, ZE], LY, CF, H3, [-1, 0, 0], [10, 47], 0, 1); slab([7, ZE], [7, 80.5], CF, CF, H3, [1, 0, 0], [7, 47], 0, 1); slab([10.5, ZE], [10.5, 80.5], CF, CF, H3, [-1, 0, 0], [10, 47], 0, 1);
+    slab([7, 50.75], [7, ZE], LY, RF, H3, [1, 0, 0], [7, 47], 0, 1); slab([10.5, 50.75], [10.5, ZE], LY, RF, H3, [-1, 0, 0], [10, 47], 0, 1); slab([7, ZE], [7, 91.1], RF, RF, H3, [1, 0, 0], [7, 47], 0, 1); slab([10.5, ZE], [10.5, 91.1], RF, RF, H3, [-1, 0, 0], [10, 47], 0, 1);
     const roof3 = (p, n) => quad(p, face(norm(n), 28, [p[0][0], p[0][2]], 1, 0, 0, 9, 9, 0.6)); roof3([[10.5, LY + H3 + 0.4, 47.25], [20.4, 0.48 + H3 + 0.4, 47.25], [20.4, 0.48 + H3 + 0.4, 50.75], [10.5, LY + H3 + 0.4, 50.75]], [0.45, -0.9, 0]); roof3([[7, LY + H3 + 0.4, 47.25], [10.5, LY + H3 + 0.4, 47.25], [10.5, LY + H3 + 0.4, 50.75], [7, LY + H3 + 0.4, 50.75]], [0, -1, 0]);
-    roof3([[7, LY + H3, 50.75], [10.5, LY + H3, 50.75], [10.5, CF + H3, ZE], [7, CF + H3, ZE]], [0, -0.9, -0.45]); roof3([[7, CF + H3, ZE], [10.5, CF + H3, ZE], [10.5, CF + H3, 80.5], [7, CF + H3, 80.5]], [0, -1, 0]); plainWall(7, 80.5, 10.5, 80.5, CF + 3.1, CF + H3, [0, 0, -1], 28, 0.3);
+    roof3([[7, LY + H3, 50.75], [10.5, LY + H3, 50.75], [10.5, RF + H3, ZE], [7, RF + H3, ZE]], [0, -0.9, -0.45]); roof3([[7, RF + H3, ZE], [10.5, RF + H3, ZE], [10.5, RF + H3, 91.1], [7, RF + H3, 91.1]], [0, -1, 0]); 
+    quad([[7, LY + H3 - 0.05, 50.75], [10.5, LY + H3 - 0.05, 50.75], [10.5, LY + H3 + 0.6, 50.75], [7, LY + H3 + 0.6, 50.75]], face([0, 0, -1], 28, [7, 47], 1, 0, 0, 9, 9, 0.3));
     for (let k = 0; k < 5; k++) { const x = 10.5 + k * 1.98, y = LY + k * 0.99 + H3; solid(x, x + 1.98, y, 18, 47.25, 50.75); } solid(7, 10.5, LY + H3, 18, 47.25, 50.75);
-    for (let k = 0; k < 12; k++) { const z = 50.75 + k * 2.47, y = LY - (k + 1) * 2.47 * r2 / 0.63 + H3 + 0.5; solid(7, 10.5, y, Math.max(y + 1.5, z < 56 ? 18 : -3), z, z + 2.47); }
-    solid(5.8, 7, CF - 3, -3, 47, 81); solid(10.5, 11.7, CF - 3, -3.05, 50.75, 81);
-    for (let z = 55.4; z < 80; z += 6.3) { const y = LY - ((z - 50.75) / 0.63) * r2; for (const [x, s] of [[7, 1], [10.5, -1]]) box(Math.min(x, x + s * 0.3), Math.max(x, x + s * 0.3), y - 0.6, y + H3, z - 0.25, z + 0.25, 19, { seed: 0.4 }); box(7, 10.5, y + H3 - 0.55, y + H3 + 0.3, z - 0.25, z + 0.25, 19, { seed: 0.4, ghost: true }); }
-    torch(15.4, 1.0 - 0.6, 47.25, 0, 1, 0.95); torch(7, LY + 1.9, 49, 1, 0, 0.8); torch(10.5, -9.3, 60.6, -1, 0); torch(7, -15.6, 73.4, 1, 0, 0.95);
+    for (let k = 0; k < 17; k++) { const z = 50.75 + k * 2.47, y = LY - (k + 1) * 2.47 * r2 / 0.63 + H3 + 0.5; solid(7, 10.5, y, Math.max(y + 1.5, z < 56 ? 18 : -3), z, z + 2.47); }
+    solid(5.8, 7, RF - 3, -3, 47, 91.1); solid(10.5, 11.7, RF - 3, -3.05, 50.75, 91.1);
+    for (let z = 55.4; z < 90; z += 6.3) { const y = LY - ((z - 50.75) / 0.63) * r2; for (const [x, s] of [[7, 1], [10.5, -1]]) box(Math.min(x, x + s * 0.3), Math.max(x, x + s * 0.3), y - 0.6, y + H3, z - 0.25, z + 0.25, 19, { seed: 0.4 }); box(7, 10.5, y + H3 - 0.55, y + H3 + 0.3, z - 0.25, z + 0.25, 19, { seed: 0.4, ghost: true }); }
+    torch(15.4, 0.4, 47.25, 0, 1, 0.95); torch(7, LY + 1.9, 49, 1, 0, 0.8); for (const [z, e, p] of [[60.6, 1, 1], [73.4, 0, 0.95], [85.4, 1, 1]]) torch(e ? 10.5 : 7, LY - ((z - 50.75) / 0.63) * r2 + 1.75, z, e ? -1 : 1, 0, p);
 
     yield;
+
+    // ----- walls. One stretch at a time, and no two alike: bare rock, a hole with a coffin in it, a shelf with somebody's head, a bust on a bracket
+    const panel = (bx, bz, ax, az, N, fl, top, L, kind, r, base = fl) => {
+      const pt = (u, y, d) => [bx + ax * u - N[0] * d, y, bz + az * u - N[2] * d], F = (n, ox = 0, oz = 0) => face(n, 28, [ox, oz], ax, az, 0, 99, 9, 0.3), W1 = (u0, u1, y0, y1) => quad([pt(u0, y0, 0), pt(u1, y0, 0), pt(u1, y1, 0), pt(u0, y1, 0)], F(N));
+      const B = (u0, u1, y0, y1, d0, d1, mat, o) => { const a = pt(u0, 0, d0), b = pt(u1, 0, d1); box(Math.min(a[0], b[0]), Math.max(a[0], b[0]), y0, y1, Math.min(a[2], b[2]), Math.max(a[2], b[2]), mat, Object.assign({ ghost: true }, o)); }, yaw = Math.atan2(N[0], N[2]);
+      const hole = (u0, u1, y0, y1, d) => { W1(0, u0, fl, top); W1(u1, L, fl, top); W1(u0, u1, fl, y0); W1(u0, u1, y1, top); quad([pt(u0, y0, d), pt(u1, y0, d), pt(u1, y1, d), pt(u0, y1, d)], F(N)); quad([pt(u0, y0, 0), pt(u1, y0, 0), pt(u1, y0, d), pt(u0, y0, d)], face([0, 1, 0], 28, [0, 0], 1, 0, 0, 9, 9, 0.3)); quad([pt(u0, y1, 0), pt(u1, y1, 0), pt(u1, y1, d), pt(u0, y1, d)], face([0, -1, 0], 28, [0, 0], 1, 0, 0, 9, 9, 0.3)); for (const [u, s] of [[u0, 1], [u1, -1]]) quad([pt(u, y0, 0), pt(u, y0, d), pt(u, y1, d), pt(u, y1, 0)], face([ax * s, 0, az * s], 28, [0, 0], Math.abs(az), Math.abs(ax), 0, 9, 9, 0.3)); };
+      const skull = (u, y, d, t, s = 0.15) => { const p = pt(u, y, d); skullsIn.push({ x: p[0], y: p[1], z: p[2], yaw: yaw + t, s, w: null }); };
+      if (kind === "coffin") { const a = 0.35 + r * 0.5, b = a + 2.15, y = base + 0.5 + r * 0.3; hole(a, b, y, y + 0.82, 0.8); B(a + 0.14, b - 0.16, y, y + 0.4, 0.12, 0.7, 31, { seed: 0.4 }); B(a + 0.08, b - 0.1, y + 0.4, y + 0.47, 0.05 + r * 0.1, 0.74, 31, { seed: 0.6 }); if (r > 0.5) skull(a + 0.45, y + 0.6, 0.3, 0.5 - r); }
+      else if (kind === "shelf") { const n = 1 + Math.floor(r * 3), w = 0.3 + n * 0.17, c = L / 2 + (r - 0.5) * 0.9, y = base + 1.0 + r * 0.3; hole(c - w, c + w, y, y + 0.6, 0.42); for (let k = 0; k < n; k++) skull(c + (k - (n - 1) / 2) * 0.35, y + 0.145, 0.2 + 0.07 * (k & 1), (hash(k, bx + bz) - 0.5) * 1.1, 0.14 + hash(bz, k) * 0.02); }
+      else if (kind === "slab") { const a = 0.7 + r * 0.8; W1(0, L, fl, top); B(a, a + 1.25, base, base + 2.05, -0.16, 0, 19, { seed: 0.4 }); B(a + 0.14, a + 1.11, base + 0.2, base + 1.85, -0.2, -0.16, 19, { seed: 0.6 }); const p = pt(a + 0.62, 0, -0.1); solid(p[0] - 0.62 * ax - 0.1 * az, p[0] + 0.62 * ax + 0.1 * az, base - 1, base + 2.05, p[2] - 0.62 * az - 0.1 * ax, p[2] + 0.62 * az + 0.1 * ax); }
+      else if (kind === "stand") { const a = 0.9 + r * 0.9; W1(0, L, fl, top); B(a, a + 0.75, base, base + 1.95, -0.42, -0.04, 31, { seed: 0.5 }); B(a - 0.06, a + 0.81, base, base + 2, -0.48, -0.42, 31, { seed: 0.7 }); const p = pt(a + 0.37, 0, -0.24); solid(p[0] - 0.4 * ax - 0.24 * az, p[0] + 0.4 * ax + 0.24 * az, base - 1, base + 2, p[2] - 0.4 * az - 0.24 * ax, p[2] + 0.4 * az + 0.24 * ax); }
+      else { W1(0, L, fl, top); if (kind === "bust") { const c = L / 2, y = base + 1.12 + r * 0.25; B(c - 0.3, c + 0.3, y - 0.14, y, -0.5, 0, 19, { seed: 0.4 }); B(c - 0.2, c + 0.2, y - 0.4, y - 0.14, -0.3, 0, 19, { seed: 0.6 }); const p = pt(c, y, -0.25); busts.push({ x: p[0], y: p[1], z: p[2], base: yaw, a: 0, tilt: 0, n: busts.length, seen: false, t: 0, gl: 0 }); } }
+    };
+
     // ----- the tunnels
     const rows = [];                                               // openings in the round wall
     for (let j = 0; j < KN; j++) { yield; for (let i = 0; i < KN; i++) {
-      const c = ca(i, j); if (!c || c === "R") continue; const x0 = i * KS, z0 = j * KS, x1 = x0 + KS, z1 = z0 + KS, wet = c === "~", fl = wet ? CF - 0.9 : CF, h = CEIL[c], top = CF + h, r = hash(i * 3 + 1, j * 5 + 2), hall = h > 5, wx = !!(ca(i + 1, j) && ca(i - 1, j) && !ca(i, j - 1) && !ca(i, j + 1)), wz = !!(ca(i, j + 1) && ca(i, j - 1) && !ca(i - 1, j) && !ca(i + 1, j));
-      quad([[x0, fl, z0], [x1, fl, z0], [x1, fl, z1], [x0, fl, z1]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, r)); solid(x0, x1, CF - 3, fl, z0, z1); if (wet) quad([[x0, INLET.w, z0], [x1, INLET.w, z0], [x1, INLET.w, z1], [x0, INLET.w, z1]], face([0, 1, 0], 32, [0, 0], 1, 0, 0, 1, 1, 0));
+      const c = ca(i, j); if (!c || c === "R") continue; const x0 = i * KS, z0 = j * KS, x1 = x0 + KS, z1 = z0 + KS, fl = CF, h = CEIL[c], top = CF + h, r = hash(i * 3 + 1, j * 5 + 2), wx = !!(ca(i + 1, j) && ca(i - 1, j) && !ca(i, j - 1) && !ca(i, j + 1)), wz = !!(ca(i, j + 1) && ca(i, j - 1) && !ca(i - 1, j) && !ca(i + 1, j));
+      quad([[x0, fl, z0], [x1, fl, z0], [x1, fl, z1], [x0, fl, z1]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, r)); solid(x0, x1, CF - 3, fl, z0, z1);
       quad([[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]], face([0, -1, 0], 28, [x0, z0], 1, 0, 0, KS, KS, 0.6)); solid(x0, x1, top, top + 1.4, z0, z1);
       for (const [nx, nz, ax, az] of SIDES) {
-        const n = ca(i + nx, j + nz), bx = x0 + (nx > 0 ? KS : 0), bz = z0 + (nz > 0 ? KS : 0), N = [-nx, 0, -nz], stairs = i === 2 && j === 23 && nz < 0;
+        const n = ca(i + nx, j + nz), bx = x0 + (nx > 0 ? KS : 0), bz = z0 + (nz > 0 ? KS : 0), N = [-nx, 0, -nz], stairs = i === 11 && j === 40 && nx < 0;
         if (n === "R") { rows.push([nx, nz]); continue; } if (stairs) continue;
         if (!n) {
-          const mat = c === "b" ? 30 : c === "x" ? 31 : hash(i + nx * 7, j + nz * 3) > 0.74 ? 31 : 28; plainWall(bx, bz, bx + ax * KS, bz + az * KS, fl, top, N, mat, hash(i * 2 + nx, j * 2 + nz)); solid(bx + (nx < 0 ? -0.6 : 0), bx + ax * KS + (nx > 0 ? 0.6 : 0), CF - 2, top + 0.5, bz + (nz < 0 ? -0.6 : 0), bz + az * KS + (nz > 0 ? 0.6 : 0));
-          const cv = hall ? 1.6 : 0.75, v = (a, y, d) => [bx + ax * a - nx * d, y, bz + az * a - nz * d]; quad([v(0, top - cv, 0), v(KS, top - cv, 0), v(KS, top, cv), v(0, top, cv)], face(norm([-nx, -1, -nz]), 28, [bx, bz], ax, az, 0, KS, 2, 0.6));
-        } else { if (CEIL[n] < h - 0.05) { plainWall(bx, bz, bx + ax * KS, bz + az * KS, CF + CEIL[n], top, N, 28, 0.3); } if (n === "~" && !wet) plainWall(bx, bz, bx + ax * KS, bz + az * KS, CF - 0.95, CF, [nx, 0, nz], 28, 0.9); }
+          const u = hash(i * 2.3 + nx * 5 + 1, j * 3.1 + nz * 7), rib = (wx || wz) && c !== "x" && (i + j) % 2 === 0, k4 = SIDES.findIndex((q) => q[0] === nx && q[1] === nz), q = rib || torchAt.has([i, j, k4].join()) ? 1 : u * (c === "b" ? 0.62 : c === "x" ? 0.72 : 1);
+          panel(bx, bz, ax, az, N, fl, top, KS, q < 0.17 ? "coffin" : q < 0.29 ? "shelf" : q < 0.36 ? "stand" : q < 0.43 ? "slab" : q < 0.53 ? "bust" : "", hash(j + nx, i + nz)); solid(bx + (nx < 0 ? -0.6 : 0), bx + ax * KS + (nx > 0 ? 0.6 : 0), CF - 2, top + 0.5, bz + (nz < 0 ? -0.6 : 0), bz + az * KS + (nz > 0 ? 0.6 : 0));
+          const cv = 0.6, v = (a, y, d) => [bx + ax * a - nx * d, y, bz + az * a - nz * d]; quad([v(0, top - cv, 0), v(KS, top - cv, 0), v(KS, top, cv), v(0, top, cv)], face(norm([-nx, -1, -nz]), 28, [bx, bz], ax, az, 0, KS, 2, 0.6));
+        } else { if (CEIL[n] < h - 0.05) { plainWall(bx, bz, bx + ax * KS, bz + az * KS, CF + CEIL[n], top, N, 28, 0.3); } }
       }
       // ribs of dressed stone where a tunnel runs straight
-      if ((wx || wz) && !hall && c !== "x" && (i + j) % 2 === 0) { const m = wx ? x0 + KS / 2 : z0 + KS / 2, B = (a, b, y0, y1, ghost) => (wx ? box(m - 0.22, m + 0.22, y0, y1, z0 + a, z0 + b, 19, { seed: 0.4, ghost }) : box(x0 + a, x0 + b, y0, y1, m - 0.22, m + 0.22, 19, { seed: 0.4, ghost })); B(0, 0.3, CF, top); B(KS - 0.3, KS, CF, top); B(0, KS, top - 0.5, top, true); B(0.3, 0.62, top - 0.95, top - 0.5, true); B(KS - 0.62, KS - 0.3, top - 0.95, top - 0.5, true); }
+      if ((wx || wz) && c !== "x" && (i + j) % 2 === 0) { const m = wx ? x0 + KS / 2 : z0 + KS / 2, B = (a, b, y0, y1, ghost) => (wx ? box(m - 0.22, m + 0.22, y0, y1, z0 + a, z0 + b, 19, { seed: 0.4, ghost }) : box(x0 + a, x0 + b, y0, y1, m - 0.22, m + 0.22, 19, { seed: 0.4, ghost })); B(0, 0.3, CF, top); B(KS - 0.3, KS, CF, top); B(0, KS, top - 0.5, top, true); B(0.3, 0.62, top - 0.95, top - 0.5, true); B(KS - 0.62, KS - 0.3, top - 0.95, top - 0.5, true); }
       // what people leave behind
       if (c === "x" && r > 0.35) { const a = r > 0.7, X = x0 + KS / 2, Z = z0 + KS / 2, w = a ? 1.05 : 0.45, d = a ? 0.45 : 1.05; box(X - w, X + w, CF, CF + 0.72, Z - d, Z + d, 19, { seed: 0.4 }); const o = r > 0.5 ? 0.28 : 0; box(X - w - 0.08 + o, X + w + 0.08 + o, CF + 0.72, CF + 0.86, Z - d - 0.08, Z + d + 0.08, 19, { seed: 0.6 }); }
-      if (c === "b" && r > 0.6 && (wx || wz)) { const s = r > 0.8 ? 1 : -1; for (let k = 0; k < 5; k++) { const u = 0.6 + hash(k, i) * 2.2, w = KS / 2 + s * (KS / 2 - 0.22 - hash(i, k) * 0.3), X = x0 + (wx ? u : w), Z = z0 + (wx ? w : u), e = 0.08 + hash(k, j) * 0.07; box(X - e, X + e, CF, CF + e * 1.7, Z - e, Z + e, 17, { ghost: true }); } }
+      if (c === "b" && r > 0.55 && (wx || wz)) { const g = r > 0.78 ? 1 : -1; for (let k = 0; k < 2; k++) { const u = 0.5 + k * 1.3 + hash(k, i) * 0.9, w = KS / 2 + g * (KS / 2 - 0.24 - hash(i, k) * 0.22), q = 0.14; skullsIn.push({ x: x0 + (wx ? u : w), y: CF + q * 0.92, z: z0 + (wx ? w : u), yaw: hash(k + i, j) * 6.28, s: q, w: null }); } }
     } }
     yield;
     // ----- torches: a few, with real darkness between them
-    for (const [i, j, k] of [[2, 25, 1], [4, 26, 3], [2, 27, 1], [2, 32, 1], [8, 26, 3], [9, 33, 2], [3, 33, 2], [14, 32, 3], [16, 35, 0], [12, 24, 1], [15, 22, 2], [20, 24, 0], [17, 18, 0], [20, 32, 1], [18, 40, 2], [4, 38, 1], [9, 42, 2], [10, 38, 0], [7, 40, 2], [26, 33, 3], [22, 33, 2], [18, 30, 3], [24, 38, 0], [26, 20, 3], [28, 15, 3], [33, 24, 0], [28, 43, 2], [28, 41, 2], [33, 41, 1], [20, 37, 1]]) {
+    for (const [i, j, k] of TORCH) {
       const [nx, nz, ax, az] = SIDES[k]; if (!ca(i, j) || ca(i + nx, j + nz)) { console.warn("torch in the air", i, j, k); continue; } const u = KS * 0.5 + ((i + j) % 2 ? 0 : 0.85); torch(i * KS + (nx > 0 ? KS : 0) + ax * u, CF + 1.75, j * KS + (nz > 0 ? KS : 0) + az * u, -nx, -nz, hash(i, j) > 0.5 ? 1 : 0.8);
     }
 
     yield;
-    // ----- the stream: the river has found a way in, high in the west wall, and leaves through a drain in the east
-    { const { x, z, end, z0, z1, w } = INLET; for (const s of [-1, 1]) box(x, x + 0.9, CF - 0.9, CF + 4.6, z + s * 2.15 - 0.35, z + s * 2.15 + 0.35, 19, { seed: 0.4 }); box(x, x + 0.9, CF + 4.2, CF + 5, z - 2.5, z + 2.5, 19, { seed: 0.4 }); quad([[x + 0.03, CF + 3, z - 1.8], [x + 0.03, CF + 3, z + 1.8], [x + 0.03, CF + 4.2, z + 1.8], [x + 0.03, CF + 4.2, z - 1.8]], face([1, 0, 0], 34, [x, z], 0, 1, 0, 1, 1, 0));
-      let p = [x + 0.05, CF + 4]; for (let k = 1; k <= 6; k++) { const t = k / 6, q = [x + 0.05 + t * 2.1, CF + 4 - t * t * 4.35 - t * 0.02]; quad([[p[0], p[1], z - 1.75 - t * 0.15], [p[0], p[1], z + 1.75 + t * 0.15], [q[0], q[1], z + 1.8 + t * 0.15], [q[0], q[1], z - 1.8 - t * 0.15]], face(norm([p[1] - q[1], q[0] - p[0], 0]), 33, [x, z], 0, 1, CF, 1, 1, 0)); p = q; }
-      quad([[end - 0.03, CF - 0.9, z0 + 0.6], [end - 0.03, CF - 0.9, z1 - 0.6], [end - 0.03, CF + 1.5, z1 - 1.6], [end - 0.03, CF + 1.5, z0 + 1.6]], face([-1, 0, 0], 34, [end, z], 0, 1, 0, 1, 1, 0)); for (let q = z0 + 1; q < z1 - 0.6; q += 0.8) box(end - 0.16, end - 0.08, CF - 0.9, CF + 1.35, q - 0.04, q + 0.04, 6, { ghost: true });
-      for (const [a, s, t] of [[13.2, 0.75, 0.06], [23.6, 0.7, -0.02], [32.4, 0.8, 0.1]]) { box(a - s, a + s, CF - 0.9, CF + t, z - 0.75, z + 0.75, 19, { seed: 0.4 }); } box(27.4, 28.6, CF, CF + 6, 98.4, 99.6, 19, { seed: 0.4 }); box(17.4, 18.6, CF, CF + 6, 111.4, 112.6, 19, { seed: 0.4 }); box(17.4, 18.6, CF, CF + 6, 98.4, 99.6, 19, { seed: 0.4 }); box(27.4, 28.6, CF, CF + 2.2, 111.4, 112.6, 19, { seed: 0.4 }); box(26, 28.9, CF, CF + 0.8, 109.6, 110.5, 19, { seed: 0.6 }); }
+    // ----- the river. It comes out of the north wall as if London were leaking, and it does not stop
+    { const { x0, x1, z0, z1, y: RW } = RIVER, SP = RF + 5.5, VX = [3.5, 6.5, 11, 15.75, 20.5, 25, 28], VY = [5.5, 8, 9.4, 9.9, 9.4, 8, 5.5].map((v) => RF + v), Q = (p, n, mat, o = [0, 0], ax = 1, az = 0, sd = 0.3) => quad(p, face(norm(n), mat, o, ax, az, 0, 9, 9, sd)), low = RW - 1.1;
+      solid(x0, x1, RF - 9, RW - 0.42, z0 - 1, z1 + 4); for (let z = z0; z < z1 - 4; z += 7) Q([[x0, RW, z], [x1, RW, z], [x1, RW, Math.min(z + 7, z1 - 3)], [x0, RW, Math.min(z + 7, z1 - 3)]], [0, 1, 0], 32);
+      // the landing at the foot of the stair
+      Q([[x0, RF, z0], [12.5, RF, z0], [12.5, RF, 96.4], [x0, RF, 96.4]], [0, 1, 0], 29); Q([[x0, low, 96.4], [12.5, low, 96.4], [12.5, RF, 96.4], [x0, RF, 96.4]], [0, 0, 1], 28); Q([[12.5, low, z0], [12.5, low, 96.4], [12.5, RF, 96.4], [12.5, RF, z0]], [1, 0, 0], 28, [0, 0], 0, 1); solid(x0, 12.5, RF - 5, RF, z0 - 1, 96.4);
+      box(12, 12.5, RF, RF + 0.75, 95.9, 96.4, 19, { seed: 0.4 }); box(5, 6.1, RF, RF + 0.7, 92, 93, 10);
+      // north wall: the stair's doorway, and the mouth
+      const Wn = (a, b, y0, y1) => Q([[a, y0, z0], [b, y0, z0], [b, y1, z0], [a, y1, z0]], [0, 0, 1], 28); Wn(x0, 7, low, SP); Wn(7, 10.5, RF + 3.45, SP); Wn(10.5, 13.5, low, SP); Wn(27, x1, low, SP); Wn(13.5, 27, low, RF + 2.6); Q([[13.5, RF + 2.6, z0 - 1.2], [27, RF + 2.6, z0 - 1.2], [27, SP, z0 - 1.2], [13.5, SP, z0 - 1.2]], [0, 0, 1], 34); Q(VX.map((x, k) => [x, VY[k], z0]), [0, 0, 1], 28);
+      solid(x0 - 1, 7, RF - 5, RF + 10, z0 - 0.6, z0); solid(10.5, x1 + 1, RF - 5, RF + 10, z0 - 0.6, z0); for (const x of [13.5, 17.9, 22.4, 26.8]) box(x - 0.35, x + 0.35, RF + 2.3, SP + 0.2, z0 - 0.5, z0 + 0.35, 19, { seed: 0.4, ghost: true });
+      let p = [z0 - 0.9, RF + 4.6]; for (let k = 1; k <= 7; k++) { const t = k / 7, q = [z0 - 0.9 + t * 3.9, RF + 4.6 - t * t * 5.05]; Q([[13.8, p[1], p[0]], [26.7, p[1], p[0]], [26.9 + t * 0.2, q[1], q[0]], [13.6 - t * 0.2, q[1], q[0]]], [0, q[0] - p[0], p[1] - q[1]], 33, [20, z0]); p = q; }
+      yield;
+      // the long walls, the vault, and the great ribs that carry it
+      for (let j = 26; j < 48; j++) { const z = j * KS, L = Math.min(KS, z1 - z); if (z < z0 - 1) continue; const h = hash(j, 91), dec = j < 28 || j % 4 === 2 ? "" : h < 0.3 ? "coffin" : h < 0.48 ? "shelf" : h < 0.62 ? "bust" : ""; panel(x0, z, 0, 1, [1, 0, 0], low, SP, KS, dec, hash(j, 7), RF + 0.35); if (j !== 40) { const g = hash(j, 37); panel(x1, z, 0, 1, [-1, 0, 0], low, SP, KS, j % 4 === 2 || j < 28 ? "" : g < 0.32 ? "coffin" : g < 0.5 ? "shelf" : j === 39 || j === 41 || g > 0.86 ? "bust" : "", hash(j, 17), RF + 0.35); } else Q([[x1, RF + 3.1, z], [x1, RF + 3.1, z + KS], [x1, SP, z + KS], [x1, SP, z]], [-1, 0, 0], 28, [0, 0], 0, 1); }
+      Q([[x1, low, 140], [x1, low, 143.5], [x1, RF, 143.5], [x1, RF, 140]], [-1, 0, 0], 28, [0, 0], 0, 1); solid(x0 - 0.6, x0, RF - 5, RF + 10, z0 - 1, z1 + 2); solid(x1, x1 + 0.6, RF - 5, RF + 10, z0 - 1, 140); solid(x1, x1 + 0.6, RF - 5, RF + 10, 143.5, z1 + 2); solid(x1, x1 + 0.6, RF + 3.1, RF + 10, 139, 145); solid(x0, x1, RF + 9.2, RF + 12, z0 - 1, z1 + 2);
+      for (let z = z0; z < z1; z += 7) for (let k = 0; k < 6; k++) { const b = Math.min(z + 7, z1); Q([[VX[k], VY[k], z], [VX[k + 1], VY[k + 1], z], [VX[k + 1], VY[k + 1], b], [VX[k], VY[k], b]], [VY[k + 1] - VY[k], -(VX[k + 1] - VX[k]), 0], 28); }
+      for (const z of [99.5, 113.5, 127.5, 155.5]) { for (const x of [x0, x1 - 0.6]) box(x, x + 0.6, low, SP + 0.3, z - 0.55, z + 0.55, 19, { seed: 0.4, ghost: true }); for (let k = 0; k < 6; k++) { const A = [VX[k], VY[k] - 0.55], B = [VX[k + 1], VY[k + 1] - 0.55]; Q([[A[0], A[1], z - 0.5], [B[0], B[1], z - 0.5], [B[0], B[1], z + 0.5], [A[0], A[1], z + 0.5]], [B[1] - A[1], -(B[0] - A[0]), 0], 19, [0, 0], 1, 0, 0.4); for (const s of [-1, 1]) Q([[A[0], A[1], z + s * 0.5], [B[0], B[1], z + s * 0.5], [B[0], VY[k + 1] + 0.1, z + s * 0.5], [A[0], VY[k] + 0.1, z + s * 0.5]], [0, 0, s], 19, [0, 0], 1, 0, 0.4); } }
+      // piers standing in the water between the lanes of driftwood
+      for (const [x, z, h] of [[15.8, 106, 10], [19, 117, 10], [22.2, 127, 10], [15.8, 134, 10], [19, 147, 10]]) { box(x - 0.42, x + 0.42, low, RF + h, z - 0.42, z + 0.42, 19, { seed: 0.4 }); box(x - 0.62, x + 0.62, low, RW - 0.22, z - 0.62, z + 0.62, 19, { seed: 0.6 }); }
+      Q([[x0, RW - 2, z1 - 2.5], [x1, RW - 2, z1 - 2.5], [x1, RF + 10, z1 - 2.5], [x0, RF + 10, z1 - 2.5]], [0, 0, -1], 34);
+      yield;
+      // the only dry stone for forty metres, and the painted stair behind it
+      const [a, b, c, d] = RIVER.isle; box(a, b, low, RF, c, d, 19, { seed: 0.4 }); box(a, a + 0.28, RF, RF + 0.2, c + 0.4, c + 0.95, 19, { seed: 0.6, ghost: true });
+      const n3 = 17, rise = (CF - RF) / n3, run = 10.5 / n3, S2 = rise / run, H = 3.1; stair([[38.5, 140], [38.5, 143.5]], -1, 0, n3, run, rise, CF); solid(28, 38.5, RF - 5, RF - 0.05, 140, 143.5, S2, 0); solid(28, 38.6, RF - 5, CF + 4, 139.4, 140); solid(28, 38.6, RF - 5, CF + 4, 143.5, 144.1);
+      for (const [z, s] of [[140, 1], [143.5, -1]]) for (let k = 0; k < 3; k++) { const u = 28 + k * 3.5, v = u + 3.5, yu = RF + (u - 28) * S2, yv = RF + (v - 28) * S2; quad([[u, yu - 0.4, z], [v, yv - 0.4, z], [v, yv + H, z], [u, yu + H, z]], face([0, 0, s], 30, [28, z], 1, 0, RF, 10.5, S2, z > 141 ? 0.8 : 0.2)); }
+      Q([[28, RF + H, 140], [38.5, CF + H, 140], [38.5, CF + H, 143.5], [28, RF + H, 143.5]], [S2, -1, 0], 28); for (let k = 0; k < 5; k++) solid(28 + k * 2.1, 30.1 + k * 2.1, RF + H + k * 2.1 * S2 + 0.2, RF + H + k * 2.1 * S2 + 2, 140, 143.5);
+      torch(28, RF + 1.95, 139.5, -1, 0, 1.1); torch(28, RF + 1.95, 144, -1, 0, 1.1); torch(33.4, RF + (33.4 - 28) * S2 + 1.8, 143.5, 0, -1, 1); torch(3.5, RF + 1.8, 94.6, 1, 0, 1); torch(12.1, RF + 2, z0, 0, 1, 0.95); torch(28, RF + 2.2, 111.4, -1, 0, 1); torch(3.5, RF + 2.2, 121.4, 1, 0, 1); torch(28, RF + 2.2, 129.6, -1, 0, 0.9); torch(3.5, RF + 2.2, 141.6, 1, 0, 0.9); }
 
     yield;
     // ----- the round court
     { const { x: X, z: Z, r: A } = COURT, NF = 24, R0 = A / Math.cos(Math.PI / NF), V = (k, r, y) => { const a = ((k + 0.5) / NF) * Math.PI * 2; return [X + Math.cos(a) * r, y, Z + Math.sin(a) * r]; }, open = new Set(rows.map(([nx, nz]) => (nx > 0 ? NF / 2 : nx < 0 ? 0 : nz > 0 ? (NF * 3) / 4 : NF / 4))), L = 2 * R0 * Math.sin(Math.PI / NF);
       quad(Array.from({ length: NF }, (_, k) => V(k, R0, CF)), face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, 0.2)); solid(X - A - 0.6, X + A + 0.6, CF - 3, CF, Z - A - 0.6, Z + A + 0.6);
-      for (let k = 0; k < NF; k++) { const a = (k / NF) * Math.PI * 2, n = [-Math.cos(a), 0, -Math.sin(a)], P0 = V(k - 1, R0, 0), P1 = V(k, R0, 0), T = [(P1[0] - P0[0]) / L, (P1[2] - P0[2]) / L], mat = k % 3 === 1 ? 31 : k % 2 ? 30 : 28, W1 = (u0, u1, y0, y1, m) => quad([[P0[0] + T[0] * u0, y0, P0[2] + T[1] * u0], [P0[0] + T[0] * u1, y0, P0[2] + T[1] * u1], [P0[0] + T[0] * u1, y1, P0[2] + T[1] * u1], [P0[0] + T[0] * u0, y1, P0[2] + T[1] * u0]], face(n, m, [P0[0], P0[2]], T[0], T[1], CF, L, 6, hash(k, 3)));
-        if (open.has(k)) { const e = (L - KS) / 2; W1(0, e, CF, CF + 3.1, 28); W1(L - e, L, CF, CF + 3.1, 28); W1(0, L, CF + 3.1, CF + 6, 30); } else W1(0, L, CF, CF + 6, mat);
+      for (let k = 0; k < NF; k++) { const a = (k / NF) * Math.PI * 2, n = [-Math.cos(a), 0, -Math.sin(a)], P0 = V(k - 1, R0, 0), P1 = V(k, R0, 0), T = [(P1[0] - P0[0]) / L, (P1[2] - P0[2]) / L], mat = 28, W1 = (u0, u1, y0, y1, m) => quad([[P0[0] + T[0] * u0, y0, P0[2] + T[1] * u0], [P0[0] + T[0] * u1, y0, P0[2] + T[1] * u1], [P0[0] + T[0] * u1, y1, P0[2] + T[1] * u1], [P0[0] + T[0] * u0, y1, P0[2] + T[1] * u0]], face(n, m, [P0[0], P0[2]], T[0], T[1], CF, L, 6, hash(k, 3)));
+        if (open.has(k)) { const e = (L - KS) / 2; W1(0, e, CF, CF + 3.1, 28); W1(L - e, L, CF, CF + 3.1, 28); W1(0, L, CF + 3.1, CF + 6, 28); } else { W1(0, L, CF, CF + 6, mat); if (k % 4 === 2) { const c = [X + Math.cos(a) * (A - 0.28), Z + Math.sin(a) * (A - 0.28)], y = CF + 1.5; box(c[0] - 0.42, c[0] + 0.42, CF, y, c[1] - 0.42, c[1] + 0.42, 19, { seed: 0.4 }); busts.push({ x: c[0], y, z: c[1], base: Math.atan2(n[0], n[2]), a: 0, tilt: 0, n: busts.length, seen: false, t: 0, gl: 0 }); } }
         quad([V(k - 1, R0, CF + 6), V(k, R0, CF + 6), V(k, 9, CF + 8.3), V(k - 1, 9, CF + 8.3)], face(norm([n[0] * 0.35, -0.94, n[2] * 0.35]), 28, [X, Z], T[0], T[1], 0, 9, 9, 0.6)); }
       quad(Array.from({ length: NF }, (_, k) => V(k, 9, CF + 8.3)), face([0, -1, 0], 34, [X, Z], 1, 0, 0, 1, 1, 0)); yield;
       for (let d = -A; d < A; d += 0.7) { const q = Math.min(Math.abs(d), Math.abs(d + 0.7)), e = Math.max(1.75, Math.sqrt(Math.max(0, R0 * R0 - q * q)) - 0.05); for (const s of [-1, 1]) { if (s < 0 && open.has(NF / 2) && d + 0.35 > -1.75 && d + 0.35 < 1.75) continue; if (s > 0 && open.has(0) && Math.abs(d + 0.35) < 1.75) continue; const a = X + s * e, b = X + s * (A + 0.7); solid(Math.min(a, b), Math.max(a, b), CF - 1, CF + 8, Z + d, Z + d + 0.7); } }
@@ -1160,13 +1228,13 @@
       for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (k * Math.PI * 2) / 5, c = [X + Math.cos(a) * 6.15, Z + Math.sin(a) * 6.15], y = CF + COURT.top, w = 0.3, t = 0.17, hh = 1.5, S = [[-1, -1], [1, -1], [1, 1], [-1, 1]], u = [Math.cos(a), Math.sin(a)], pt = (s, e, yy) => [c[0] + (u[0] * s[0] - u[1] * s[1]) * e, yy, c[1] + (u[1] * s[0] + u[0] * s[1]) * e];
         S.forEach((s, q) => { const s2 = S[(q + 1) % 4], m = [(s[0] + s2[0]) / 2, (s[1] + s2[1]) / 2]; const n = [u[0] * m[0] - u[1] * m[1], 0.09, u[1] * m[0] + u[0] * m[1]], e0 = pt(s, w, 0); quad([pt(s, w, y), pt(s2, w, y), pt(s2, t, y + hh), pt(s, t, y + hh)], face(norm(n), 36, [(pt(s, w, 0)[0] + pt(s2, w, 0)[0]) / 2, (pt(s, w, 0)[2] + pt(s2, w, 0)[2]) / 2], (pt(s2, w, 0)[0] - e0[0]) / (2 * w), (pt(s2, w, 0)[2] - e0[2]) / (2 * w), y, 1, hh, k / 5)); }); quad(S.map((s) => pt(s, t, y + hh)), face([0, 1, 0], 19, c, 1, 0, 0, 1, 1, 0.4)); solid(c[0] - 0.26, c[0] + 0.26, y, y + hh, c[1] - 0.26, c[1] + 0.26); torches.push({ x: c[0], y: y + hh + 0.06, z: c[1], k: 50 + k, small: true });
         const g = [X + Math.cos(a + 0.63) * 12.2, Z + Math.sin(a + 0.63) * 12.2]; box(g[0] - 0.55, g[0] + 0.55, CF, CF + 7.6, g[1] - 0.55, g[1] + 0.55, 19, { seed: 0.4 }); box(g[0] - 0.75, g[0] + 0.75, CF, CF + 0.5, g[1] - 0.75, g[1] + 0.75, 19, { seed: 0.6 }); if (k !== 1 && k !== 3) { const b = a + 0.63, hx = Math.abs(Math.cos(b)) > Math.abs(Math.sin(b)), nx = hx ? -Math.sign(Math.cos(b)) : 0, nz = hx ? 0 : -Math.sign(Math.sin(b)); torch(g[0] + nx * 0.55, CF + 2, g[1] + nz * 0.55, nx, nz, 0.75); } } }
-    for (const c of checks) if (c.y < -12) { box(c.lx - 0.16, c.lx + 0.16, CF, CF + 0.22, c.lz - 0.16, c.lz + 0.16, 19, { ghost: true }); box(c.lx - 0.09, c.lx + 0.09, CF + 0.22, CF + 0.46, c.lz - 0.09, c.lz + 0.09, 6, { ghost: true }); }
-    layer = 0; WORLDS[1].built = true; makeGrid(1);
+    for (const c of checks) if (c.y < -12) { box(c.lx - 0.16, c.lx + 0.16, c.y, c.y + 0.22, c.lz - 0.16, c.lz + 0.16, 19, { ghost: true }); box(c.lx - 0.09, c.lx + 0.09, c.y + 0.22, c.y + 0.46, c.lz - 0.09, c.lz + 0.09, 6, { ghost: true }); }
+    layer = 0; makeGrid(1); WORLDS[1].top = WORLDS[1].statics.filter((s) => s.p.some((q) => q[1] > -9 && q[2] < 62 && q[0] < 21)); WORLDS[1].built = true;
   }
   // Names and places only: the save file and the map of soul lamps need to know them from the start
-  { const lampAt = (name, x, z, a, lx, lz) => checks.push({ x, y: CF, z, a, name, lit: false, lx, ly: CF, lz }); lampAt("BELOW ST. MEW'S", 8.75, 85.4, 0, 9.9, 84.6); lampAt("THE BONE WALK", 63, 106.8, Math.PI / 2, 62, 105.8); lampAt("THE ROUND COURT", 95.4, 117.25, Math.PI / 2, 96, 118.5);
-  for (const [x, z] of [[8.5, 88], [30, 93], [57, 125], [44, 147], [66, 78], [88, 117], [100, 150], [54, 64]]) rats.push({ hx: x, hz: z, x, z, y: CF, tx: x, tz: z, t: 0, hid: 0, v: 0, ang: 0 });
-  const hint = (x, z, r, t, y = CF) => hints.push({ x, z, r, y, t }); hint(8.75, 60, 7, "FIVE SMALL SHADOWS STAY ON THE STEP. HE GOES DOWN ALONE.", -9.5); hint(15, 99, 4, "THE RIVER FOUND A WAY IN. IT IS STRONGER THAN HE IS."); hint(50, 106, 3, "LONDON KEEPS ITS DEAD IN NEAT ROWS. SOME OF THEM ARE LISTENING."); }
+  { const lampAt = (name, x, z, a, lx, lz, y = CF) => checks.push({ x, y, z, a, name, lit: false, lx, ly: y, lz }); lampAt("THE LANDING", 8, 93.4, 0, 6.8, 92, RF); lampAt("THE PAINTED STAIR", 40.2, 141.7, 0, 39.3, 143, CF); lampAt("THE BURIAL WALK", 63, 106.8, Math.PI / 2, 62, 105.8); lampAt("THE ROUND COURT", 95.4, 117.25, Math.PI / 2, 96, 118.5);
+  for (const [x, z] of [[40, 133], [44, 95], [57, 125], [44, 148], [66, 78], [88, 117], [100, 150], [54, 64]]) rats.push({ hx: x, hz: z, x, z, y: CF, tx: x, tz: z, t: 0, hid: 0, v: 0, ang: 0 });
+  const hint = (x, z, r, t, y = CF) => hints.push({ x, z, r, y, t }); hint(8.75, 60, 7, "FIVE SMALL SHADOWS STAY ON THE STEP. HE GOES DOWN ALONE.", -9.5); hint(9, 94.5, 3.5, "THE THAMES FOUND A WAY IN. WOOD FLOATS. CATS DO NOT.", RF); hint(34, 141.7, 4, "SOMEBODY PAINTED THE WAY UP, LONG AGO. THE CAT IN THE PICTURE HAS NO SHADOW.", RF + 3); hint(50, 106, 3, "STONE FACES. THEY WERE LOOKING THE OTHER WAY A MOMENT AGO."); }
 
   // =====================================================================
   //  SOUND: the Mozzarella Run chiptune + glitch engine, taken into the dark.
@@ -1176,13 +1244,14 @@
   //  `fear` (0..1) is a catcher nearby: heartbeat, "Pumpkin Creep", tritones.
   //  `fury` (0..1) is the fast heroic Whiskers theme. Written, tested, and saved
   //  for later chapters: call Snd.fury(1) to unleash it.
-  //  Under the church it hands over to "Below the Styx" (playStyx): D minor, 60 BPM, 28 bars.
+  //  Under the church the same band plays on, same tempo, with the tune taken away (playBelow): a drone, iron, and water falling
+  //  a long way off. "Below the Styx" is kept for one room only: it is the Riddler's signature, and it comes with him.
   //  Around it lives a soundscape: wind, drips, bells, howls, creaks, whispers.
   // =====================================================================
   const Snd = (() => {
-    let ac = null, master, music, dry, wet, filt, sfx, noiseBuf, pulse, windG, windF, playing = false, timer = null, nextT = 0, step = 0, on = true;
-    let voxOut, whisperIn, voxN = 0, fury = 0, furyTo = 0, fear = 0, fearTo = 0, STEP = 60 / 88 / 4, whG, whF, tavG, tavF, waterG, ambT = 2, glitch = null, xpose = 0, LEN = 256, styx = null, below = false, waterF, styxT = 2, styxV = 0;
-    const CITY_LEN = 256, STYX_LEN = 28 * 16, mtof = (m) => 440 * Math.pow(2, (m + xpose - 69) / 12);
+    const LEN = 256; let ac = null, master, music, dry, wet, filt, sfx, noiseBuf, pulse, windG, windF, playing = false, timer = null, nextT = 0, step = 0, on = true;
+    let voxOut, whisperIn, voxN = 0, fury = 0, furyTo = 0, fear = 0, fearTo = 0, STEP = 60 / 88 / 4, whG, whF, tavG, tavF, waterG, ambT = 2, glitch = null, xpose = 0, rid = 0, styx = null, below = false, waterF, styxT = 2, styxV = 0;
+    const mtof = (m) => 440 * Math.pow(2, (m + xpose - 69) / 12);
     function init() {
       if (ac) { if (ac.state === "suspended") ac.resume(); return; }
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -1254,7 +1323,7 @@
       }
     }
     function playStep(s, t) {
-      if (below) { playStyx(s, t); return; }
+      if (below) { playBelow(s, t); return; }
       const bar = (s >> 4) & 15, s16 = s & 15, c = CH[(bar >> 1) & 7], z = G.mode === "select" ? "street" : G.zone, hush = fear > 0.5 ? 0.35 : 1, dn = z === "sewer" ? -5 : 0;
       if (fury > 0.05) heroStep(s, t, fury);
       if ((s & 31) === 0) {                                      // two-bar breaths: a drone and a choir of detuned saws
@@ -1281,12 +1350,12 @@
     function toll(t, v) { for (const [r, a, d] of [[0.5, 1, 4.5], [1, 0.7, 3.4], [1.19, 0.5, 2.6], [1.5, 0.35, 2], [2.02, 0.3, 1.5], [2.74, 0.15, 1]]) tone(music, "sine", 146.8 * r, t, d, v * a, { pluck: true }); }
     function tick() {
       if (!ac || !playing) return;
-      fury += (furyTo - fury) * 0.02; fear += (fearTo - fear) * 0.03; STEP = below ? 0.25 : 60 / mixn(88, 132, clamp(fury * 1.4, 0, 1)) / 4;
+      fury += (furyTo - fury) * 0.02; fear += (fearTo - fear) * 0.03; STEP = 60 / mixn(88, 132, clamp(fury * 1.4, 0, 1)) / 4;
       const down = G.mode !== "select" && G.mode !== "leap" && G.zone === "cata"; if (down !== below) goBelow(down);
-      if (below) { const n0 = ac.currentTime; styxT -= 0.025; if (styxT < 0) { styxT = 1.2 + Math.random() * 2.8; if (G.mode !== "pause") styxDrip(n0 + 0.03); } styxV = (styxV + (Math.random() - 0.5) * 0.06) * 0.994; styx.howl.frequency.setTargetAtTime(420 + 260 * Math.tanh(styxV * 2), n0, 0.3); }
+      if (below) { const n0 = ac.currentTime; styxT -= 0.025; rid += (clamp((27 - Math.hypot(P.x - COURT.x, P.z - COURT.z)) / 11, 0, 1) * (P.y > CF - 2 ? 1 : 0) - rid) * 0.012; if (styxT < 0) { const inRiver = P.y < CF - 3; styxT = inRiver ? 3 + Math.random() * 4 : 0.7 + Math.random() * Math.random() * 4.5; if (G.mode !== "pause") drop(n0 + 0.03, (0.1 + Math.random() * 0.16) * (inRiver ? 0.6 : 1)); } styxV = (styxV + (Math.random() - 0.5) * 0.06) * 0.994; styx.howl.frequency.setTargetAtTime(420 + 260 * Math.tanh(styxV * 2), n0, 0.3); }
       const now = ac.currentTime, g = windAt(), play = G.mode !== "select", w = clamp((G.wz - 0.1) / 1.5, 0, 1);
       windG.gain.setTargetAtTime(0.02 + g * 0.17, now, 0.4); windF.frequency.setTargetAtTime(210 + g * 480, now, 0.5); whG.gain.setTargetAtTime(Math.max(0, g - 0.55) * 0.5 * w, now, 0.5); whF.frequency.setTargetAtTime(620 + Math.sin(time * 0.5) * 160 + g * 420, now, 0.6);
-      waterG.gain.setTargetAtTime(!play ? 0 : G.zone === "harbour" ? 0.1 + 0.05 * Math.sin(time * 0.9) : G.zone === "sewer" ? 0.085 : below ? 0.34 * Math.pow(clamp(1 - Math.hypot(Math.max(0, P.x - 14), P.z - INLET.z, (P.y - CF) * 0.6) / 46, 0, 1), 1.7) : 0, now, below ? 0.35 : 0.8); waterF.frequency.setTargetAtTime(below ? 380 + 1500 * Math.pow(clamp(1 - Math.hypot(P.x - 9, P.z - INLET.z) / 30, 0, 1), 1.4) : 520, now, 0.4);
+      waterG.gain.setTargetAtTime(!play ? 0 : G.zone === "harbour" ? 0.1 + 0.05 * Math.sin(time * 0.9) : G.zone === "sewer" ? 0.085 : below ? 0.5 * Math.pow(clamp(1 - Math.hypot(Math.max(0, P.x - RIVER.x1), Math.max(0, RIVER.z0 - P.z) * 0.8, Math.max(0, P.y - RF) * 1.3) / 40, 0, 1), 1.6) * (0.62 + 0.38 * clamp(1 - Math.hypot(P.x - 20, P.z - 94) / 34, 0, 1)) : 0, now, below ? 0.35 : 0.8); waterF.frequency.setTargetAtTime(below ? (P.y < CF - 3 ? 480 + 1500 * Math.pow(clamp(1 - Math.hypot(P.x - 20, P.z - 94) / 38, 0, 1), 1.3) : 210) : 520, now, 0.4);
       let td = 99; if (play && P.y > -2) for (const t of taverns) td = Math.min(td, Math.hypot(P.x - t.x, P.z - t.z)); const inn = G.zone === "tavern"; tavG.gain.setTargetAtTime(inn ? 0.8 : clamp(1 - (td - 7) / 24, 0, 1) * 0.5, now, 0.4); tavF.frequency.setTargetAtTime(inn ? 5200 : 420 + clamp(1 - (td - 7) / 9, 0, 1) * 700, now, 0.3);
       if (td < 32) { if (jigT < now) jigT = now + 0.05; while (jigT < now + 0.2) { const n = JIG[jigN & 31], d = 0.19; if (n) { tone(tavF, "sawtooth", 440 * 2 ** ((n + 12 - 69) / 12), jigT, d * 0.95, 0.045, { vib: 0.01 }); if (!(jigN & 3)) tone(tavF, "triangle", 440 * 2 ** ((n - 12 - 69) / 12), jigT, d * 2, 0.07, { pluck: true }); } if (!(jigN & 3)) noise(tavF, jigT, 0.06, 0.07, "lowpass", 200); if (Math.random() < 0.16) noise(tavF, jigT, 0.25, 0.05, "bandpass", 300 + Math.random() * 500, 260, 5); jigT += d; jigN++; } }
       ambT -= 0.025; if (ambT < 0 && G.mode !== "pause") ambience();
@@ -1303,11 +1372,9 @@
         nextT += len; step = (step + 1) % LEN;
       }
     }
-    // ---------- "Below the Styx". Written as a rendered loop for another page, rebuilt here as a live score:
-    //  one step = a quarter beat, so it runs on the same clock as the city's music and every glitch works on it too.
-    //  A  bars 1-8 drone, wind, drips, a distant music box   B  9-16 celesta over dark pads, timpani
-    //  C  17-24 chromatic FM bass, heavier drums             D  25-28 the melody returns softly, A major, and round again
-    const DM = [50, 53, 57], BB = [50, 53, 58], GM = [50, 55, 58], AM = [49, 52, 57], EB = [51, 55, 58], SC = { Dm: [DM, 38], Bb: [BB, 46], Gm: [GM, 43], A: [AM, 45], Eb: [EB, 39] };
+    // ---------- Below. "Below the Styx" was written as a rendered loop for another page; its chords, its motif and its crawling bass live on here,
+    // played by the street band's own instruments and only in the Riddler's court
+    const DM = [50, 53, 57], BB = [50, 53, 58], GM = [50, 55, 58], AM = [49, 52, 57], EB = [51, 55, 58], SC = { Dm: [DM, 38], Bb: [BB, 34], Gm: [GM, 43], A: [AM, 33], Eb: [EB, 39] };
     const PROG = "Dm Dm Bb A Dm Dm Gm A Dm Bb Gm A Dm Bb Eb A Dm Dm Bb Bb Gm Eb A A Dm Bb Eb A".split(" ");
     const MELODY = { 2: [[2, 74, 0.35]], 5: [[0, 81, 0.35], [2, 77, 0.3]], 6: [[1, 74, 0.3], [3, 82, 0.35]],
       8: [[0, 81], [1, 77], [1.5, 74], [2, 81], [3, 82]], 9: [[0, 81], [1.5, 77], [2, 74]], 10: [[0, 79], [1, 82], [2, 86], [3, 82]], 11: [[0, 81], [1, 73], [2, 76], [3, 79]], 12: [[0, 81], [1, 77], [1.5, 74], [2, 81], [3, 86]], 13: [[0, 89], [1.5, 86], [2, 82]], 14: [[0, 79], [1, 82], [2, 87], [3, 86]], 15: [[0, 85], [2, 81]],
@@ -1320,36 +1387,41 @@
       // the cave: early knocks and a tail that loses its highs. Made at 22 kHz like the original, then stretched to this card's rate
       const SR = 22050, len = Math.floor(4.2 * SR), n2 = Math.floor(4.2 * ac.sampleRate), ir = ac.createBuffer(2, n2, ac.sampleRate), rand = rng(666);
       for (let c = 0; c < 2; c++) { const d = new Float32Array(len + 2), out = ir.getChannelData(c), pre = Math.floor(0.035 * SR); let y = 0; for (let i = pre; i < len; i++) { const t = (i - pre) / SR, k = 0.55 * Math.exp(-t * 1.6) + 0.05; y += k * ((rand() * 2 - 1) - y); d[i] = y * Math.exp((-t * 6.9) / 4.2) * 2.2; } for (const [tt, a] of [[0.051, 0.5], [0.083, 0.35], [0.127, 0.3], [0.171, 0.22]]) d[Math.floor((tt + c * 0.007) * SR)] += a; yield; for (let i = 0; i < n2; i++) { if (i === n2 >> 1) yield; const p = (i * SR) / ac.sampleRate, k = p | 0; out[i] = d[k] + (d[k + 1] - d[k]) * (p - k); } yield; }
-      q.cave = ac.createConvolver(); q.cave.buffer = ir; q.in = gain(1); q.in.connect(q.cave); const wg = gain(0.9); q.cave.connect(wg); q.dry = gain(0.8);
+      q.cave = ac.createConvolver(); q.cave.buffer = ir; q.in = gain(1); q.in.connect(q.cave); const wg = gain(0.9); q.cave.connect(wg); q.dry = gain(0.8); q.rug = gain(1); const r1 = gain(0.72), r2 = gain(0.42); q.rug.connect(r1); q.rug.connect(r2); r1.connect(q.dry); r2.connect(q.in);
+      q.drop = gain(1); const d1 = gain(0.45); q.drop.connect(d1); d1.connect(q.dry); q.drop.connect(q.in); for (const [tm, fb, side] of [[0.341, 0.5, -0.8], [0.511, 0.42, 0.8]]) { const dl = ac.createDelay(1), g = gain(fb), lp = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : gain(1); dl.delayTime.value = tm; lp.type = "lowpass"; lp.frequency.value = 2100; if (p.pan) p.pan.value = side; q.drop.connect(dl); dl.connect(lp); lp.connect(g); g.connect(dl); lp.connect(p); const o = gain(0.55); p.connect(o); o.connect(q.dry); o.connect(q.in); }
       yield; q.card = ac.createBiquadFilter(); q.card.type = "lowpass"; q.card.frequency.value = 9800; q.vol = gain(0.0001); wg.connect(q.card); q.dry.connect(q.card); q.card.connect(q.vol); q.vol.connect(music);
       q.echo = gain(0); sfx.connect(q.echo); voxOut.connect(q.echo); const e2 = ac.createConvolver(); e2.buffer = ir; const eg = gain(0.8); q.echo.connect(e2); e2.connect(eg); eg.connect(master); q.voice = e2;     // paws, stones and voices ring in the same cave
       yield; q.vib = osc("sine", 4.5); q.vibA = gain(5); q.vib.connect(q.vibA); q.vib.start();
-      const lp = ac.createBiquadFilter(), lfo = osc("sine", 1 / 16), la = gain(90); lp.type = "lowpass"; lp.frequency.value = 230; lp.Q.value = 2.5; lfo.connect(la); la.connect(lp.frequency); lfo.start(); q.swell = gain(0.75); lp.connect(q.swell); const dg = bus(q, 0, 0.7, 0.5), dv = gain(0.13); q.swell.connect(dv); dv.connect(dg);
-      for (const [m, d] of [[38, -6], [38, 6], [45, -3], [45, 4]]) { const o = osc("sawtooth", 440 * 2 ** ((m - 69) / 12), d); o.connect(lp); o.start(); } const sub = osc("sine", 440 * 2 ** ((26 - 69) / 12)), sg = gain(0.2); sub.connect(sg); sg.connect(bus(q, 0, 0.9, 0.1)); sub.start();
+      const lp = ac.createBiquadFilter(), lfo = osc("sine", 1 / 16), la = gain(90); lp.type = "lowpass"; lp.frequency.value = 230; lp.Q.value = 2.5; lfo.connect(la); la.connect(lp.frequency); lfo.start(); q.swell = gain(0.75); lp.connect(q.swell); const dg = bus(q, 0, 0.7, 0.5), dv = gain(0.1); q.swell.connect(dv); dv.connect(dg);
+      for (const [m, d] of [[38, -6], [38, 6], [45, -3], [45, 4]]) { const o = osc("sawtooth", 440 * 2 ** ((m - 69) / 12), d); o.connect(lp); o.start(); } const sub = osc("sine", 440 * 2 ** ((26 - 69) / 12)), sg = gain(0.15); sub.connect(sg); sg.connect(bus(q, 0, 0.9, 0.1)); sub.start();
       const ws = ac.createBufferSource(); ws.buffer = noiseBuf; ws.loop = true; ws.playbackRate.value = 0.46; q.howl = ac.createBiquadFilter(); q.howl.type = "bandpass"; q.howl.Q.value = 6; q.howl.frequency.value = 420; const hg = gain(0.11); ws.connect(q.howl); q.howl.connect(hg); hg.connect(bus(q, 0, 0.4, 0.8)); ws.start(); return q;
     }
     function bus(q, pan, d, w) { q.b = q.b || new Map(); pan = Math.round(pan * 5) / 5; const k = pan + "|" + d + "|" + w; let b = q.b.get(k); if (!b) { b = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); if (b.pan) b.pan.value = pan; const x = ac.createGain(), y = ac.createGain(); x.gain.value = d; y.gain.value = w; b.connect(x); b.connect(y); x.connect(q.dry); y.connect(q.in); q.b.set(k, b); } return b; }
     const env = (pan, d, w) => { const g = ac.createGain(); g.gain.value = 0; g.connect(bus(styx, pan, d, w)); return g; };
-    function celesta(t, m, vel) { const g = env((Math.random() - 0.5) * 0.5, 0.45, 0.85), f = mtof(m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + 3.2); for (const [mu, am, dc] of [[1, 1, 3.2], [2, 0.18, 1.2], [4.02, 0.36, 0.35]]) { const o = ac.createOscillator(), a = ac.createGain(); o.frequency.value = f * mu; a.gain.setValueAtTime(am, t); a.gain.exponentialRampToValueAtTime(0.0005, t + dc); o.connect(a); a.connect(g); o.start(t); o.stop(t + dc + 0.05); } }
-    function pad(t, dur, notes, vel, bright) { const lp = ac.createBiquadFilter(), g = env(0, 0.45, 0.75); lp.type = "lowpass"; lp.Q.value = 1; lp.frequency.setValueAtTime(bright * 0.5, t); lp.frequency.linearRampToValueAtTime(bright, t + dur * 0.6); lp.frequency.linearRampToValueAtTime(bright * 0.6, t + dur + 2); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 1.6); g.gain.setValueAtTime(vel, t + dur); g.gain.linearRampToValueAtTime(0, t + dur + 2); lp.connect(g); notes.forEach((m, i) => { for (const d of [-8, 8]) { const o = ac.createOscillator(); o.type = "sawtooth"; o.frequency.value = mtof(m); o.detune.value = d + (i - 1) * 2; styx.vibA.connect(o.detune); o.connect(lp); o.start(t); o.stop(t + dur + 2.05); } }); }
-    function fmBass(t, m, dur, vel) { const f = mtof(m), car = ac.createOscillator(), mod = ac.createOscillator(), ix = ac.createGain(), lp = ac.createBiquadFilter(), g = env(0, 0.8, 0.3); car.frequency.value = f; mod.frequency.value = f * 2; ix.gain.setValueAtTime(f * 3.2, t); ix.gain.exponentialRampToValueAtTime(f * 0.6, t + 0.35); mod.connect(ix); ix.connect(car.frequency); lp.type = "lowpass"; lp.frequency.value = 650; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.012); g.gain.exponentialRampToValueAtTime(vel * 0.55, t + 0.25); g.gain.setValueAtTime(vel * 0.55, t + dur - 0.06); g.gain.linearRampToValueAtTime(0, t + dur); car.connect(lp); lp.connect(g); for (const o of [car, mod]) { o.start(t); o.stop(t + dur + 0.05); } }
     function timpani(t, m, vel) { const f = mtof(m), o = ac.createOscillator(), g = env(0, 0.65, 0.7); o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.12); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + 2.2); o.connect(g); o.start(t); o.stop(t + 2.3); const n = ac.createBufferSource(), lp = ac.createBiquadFilter(), ng = env(0, 0.5, 0.8); n.buffer = noiseBuf; n.playbackRate.value = 0.46; lp.type = "lowpass"; lp.frequency.value = 380; ng.gain.setValueAtTime(vel * 0.7, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.35); n.connect(lp); lp.connect(ng); n.start(t, Math.random()); n.stop(t + 0.4); }
-    function styxDrip(t) { const k = 0.8 + Math.random() * 0.7, o = ac.createOscillator(), g = env(Math.random() * 1.6 - 0.8, 0.25, 1), v = 0.05 + Math.random() * 0.06; o.frequency.setValueAtTime(950 * k, t); o.frequency.exponentialRampToValueAtTime(2100 * k, t + 0.045); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.13); o.connect(g); o.start(t); o.stop(t + 0.15); }
-    function playStyx(s, t) {
-      const bar = Math.floor(s / 16) % 28, q = s & 15, [notes, root] = SC[PROG[bar]], A = bar < 8, B = bar >= 8 && bar < 16, C = bar >= 16 && bar < 24, D = bar >= 24, BAR = STEP * 16;
-      if (q === 0) {
-        styx.swell.gain.setTargetAtTime(A ? 0.75 + Math.max(0, bar - 5) * 0.06 : B ? 0.95 + (bar - 8) * 0.035 : C ? (bar === 23 ? 1.05 : 1.25) : 0.85 - (bar - 24) * 0.03, t, 1.6);
-        if (A && bar >= 4) pad(t, BAR, notes, 0.028 + (bar - 4) * 0.006, 500); if (B) pad(t, BAR, notes, 0.05, 750); if (C) pad(t, BAR, notes.concat(notes[0] + 12), 0.055, 1000); if (D) pad(t, BAR, notes, 0.042, 600);
-        if (B) fmBass(t, root, BAR * 0.95, 0.12); if (D && bar < 27) fmBass(t, root, BAR * 0.9, 0.09);
-        if (bar === 3 || bar === 7) timpani(t, 38, 0.38); if (B && bar % 4 === 0) timpani(t, 38, 0.45); if (C) timpani(t, root - 12 < 33 ? root : root - 12, 0.55);
+    // One drop. It falls in some chamber you are not in, and every wall between says it again
+    function drop(t, v) { const k = 0.6 + Math.random() * 0.9, o = ac.createOscillator(), g = ac.createGain(), o2 = ac.createOscillator(), g2 = ac.createGain(); o.frequency.setValueAtTime(760 * k, t); o.frequency.exponentialRampToValueAtTime(1750 * k, t + 0.05); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.16); o2.frequency.value = 205 * k; g2.gain.setValueAtTime(v * 0.7, t); g2.gain.exponentialRampToValueAtTime(0.0005, t + 0.09); for (const [x, y] of [[o, g], [o2, g2]]) { x.connect(y); y.connect(styx.drop); x.start(t); x.stop(t + 0.2); } }
+    const IRON = [1, 1.47, 2.09, 2.56, 3.41, 4.17];
+    function playBelow(s, t) {
+      const bar = (s >> 4) & 15, q = s & 15, R = styx.rug, k = rid, [rn, rr] = SC[PROG[8 + bar]], [root, up] = k > 0.5 ? [rr, rn] : [[38, [57, 62]], [38, [56, 62]], [34, [53, 58]], [33, [52, 61]]][bar >> 2], hush = 1 - k * 0.45;
+      if ((s & 31) === 0) {                                      // two-bar breaths, as in the streets, but lower and with the light gone out of them
+        tone(R, "triangle", mtof(root), t, STEP * 35, 0.2, { a: 1.1 }); tone(R, "sine", mtof(root - 12), t, STEP * 36, 0.16, { a: 1.5 }); for (const d of [-13, 10]) tone(R, "sawtooth", mtof(root + 12), t, STEP * 33, 0.017, { a: 1.7, det: d }); for (const n of up) for (const d of [-9, 9]) tone(R, "sawtooth", mtof(n - 12), t, STEP * 32, 0.007, { a: 2, det: d });
+        tone(R, "pulse", mtof(root), t + STEP * 2, STEP * 22, 0.016, { a: 1, vib: 0.006 });
       }
-      if (C && q % 2 === 0) { const r0 = root - 12 >= 30 ? root - 12 : root, i = q >> 1; fmBass(t, r0 + [0, 0, 1, 0, 0, 0, 3, 1][i], STEP * 1.8, i % 4 === 0 ? 0.24 : 0.17); }
-      if (C && q === 8) timpani(t, 38, 0.35); if (bar === 15 && (q === 8 || q === 12)) timpani(t, 45, q === 8 ? 0.3 : 0.4); if (bar === 27 && (q === 8 || q === 12 || q === 14)) timpani(t, 45, q === 8 ? 0.28 : q === 12 ? 0.36 : 0.44);
-      for (const [b, m, v = 1] of MELODY[bar] || []) if (b * 4 === q) celesta(t, m, (C ? 0.16 : 0.24) * v);
+      if ((s & 63) === 40) noise(R, t, 3.2, 0.2 * hush, "bandpass", 240, 80, 1.6);                                                                                                       // the tunnels breathe out
+      if ((q === 0 && bar % 2 === 0) || (q === 10 && bar % 4 === 1)) { tone(R, "sine", 66, t, 0.5, 0.3 * hush, { to: 33, pluck: true }); noise(R, t, 0.28, 0.17 * hush, "lowpass", 170); }        // something heavy, set down
+      if (q === 6 && bar % 4 === 3) for (let i = 0; i < 6; i++) tone(R, i & 1 ? "triangle" : "sine", 97 * IRON[i], t + i * 0.004, 3.4 / (1 + i * 0.4), 0.05 * hush / (1 + i * 0.35), { pluck: true });      // an iron door, two galleries away
+      if (q === 4 && bar % 4 === 2) { tone(R, "sawtooth", mtof(root + 12), t, STEP * 9, 0.022 * hush, { a: 0.5, to: mtof(root + 11), vib: 0.012 }); tone(R, "square", mtof(root + 18), t, STEP * 9, 0.006 * hush, { a: 0.7, vib: 0.015 }); }
+      if (q % 4 === 2 && Math.random() < 0.07) noise(R, t, 0.3 + Math.random() * 0.4, 0.035 * hush, "bandpass", 1300 + Math.random() * 1500, 700, 9);                                     // a chain, dragged
+      if (k > 0.04) {                                            // ---- the Riddler's signature: the old motif on a broken music box, the crawling bass beneath it
+        for (const [b, m, v = 1] of MELODY[8 + bar] || []) if (b * 4 === q && hash(s, Math.floor(time / 90)) > 0.07) { const f = mtof(m - 12), vol = 0.075 * v * k * (bar > 7 ? 0.8 : 1), t1 = t + Math.random() * 0.018; tone(R, "sine", f, t1, 2.6, vol, { pluck: true }); tone(R, "sine", f * 2.76, t1, 1.1, vol * 0.32, { pluck: true }); tone(R, "sine", f * 5.4, t1, 0.4, vol * 0.16, { pluck: true }); tone(R, "pulse", f, t1, 0.5, vol * 0.2, { pluck: true }); tone(R, "triangle", mtof(m - 24), t1, 1.4, vol * 0.5, { pluck: true }); }
+        if (bar > 7 ? q % 2 === 0 : q === 0 || q === 6 || q === 8 || q === 14) { const r0 = rr < 36 ? rr + 12 : rr, n = r0 + [0, 0, 1, 0, 0, 0, 3, 1][q >> 1]; tone(R, "triangle", mtof(n), t, STEP * 1.7, 0.2 * k * (q % 8 === 0 ? 1.15 : 0.85)); tone(R, "sawtooth", mtof(n), t, STEP * 1.1, 0.03 * k, { pluck: true }); }
+        if (q === 0 && bar % 4 === 0) timpani(t, 38, 0.42 * k); if (bar === 15 && (q === 8 || q === 12 || q === 14)) timpani(t, 33 + 12, (0.2 + q * 0.015) * k); if (bar > 7 && q === 8 && bar % 2) snare(t, 0.035 * k);
+      }
       fearLayer(s, t);
     }
-    function goBelow(on2) {                                        // crossing the church door: one piece fades out of the other, both in D minor
-      below = on2; if (on2 && !styx) styx = makeStyx(); const t = ac.currentTime; glitch = null; LEN = on2 ? STYX_LEN : CITY_LEN; step = 0; nextT = t + 0.12; styx.vol.gain.cancelScheduledValues(t); styx.vol.gain.setTargetAtTime(on2 ? STYX_VOL : 0, t, on2 ? 1.3 : 0.9); wet.gain.setTargetAtTime(on2 ? 0.04 : 0.5, t, 1.2); styx.echo.gain.setTargetAtTime(on2 ? 0.3 : 0, t, 0.8);
+    function goBelow(on2) {                                        // same tempo, same key, same bar: only the walls change
+      below = on2; if (on2 && !styx) styx = makeStyx(); const t = ac.currentTime; glitch = null; styx.vol.gain.cancelScheduledValues(t); styx.vol.gain.setTargetAtTime(on2 ? STYX_VOL : 0, t, on2 ? 1.3 : 0.9); wet.gain.setTargetAtTime(on2 ? 0.04 : 0.5, t, 1.2); styx.echo.gain.setTargetAtTime(on2 ? 0.3 : 0, t, 0.8);
     }
     const STYX_VOL = 1;
     // The thing in the round court. A throat with no neck under it
@@ -1358,6 +1430,13 @@
       if (kind === "laugh") return go(["h.@.", "h.a.", "h.a.", "h.a.", "h.@.", "h.@."], { pitch: 84, rate: 1.1, breath: 0.8, rise: 0.35 });
       if (kind === "snarl") return go(["g.r.a", "r.a."], { pitch: 48, rough: 1, hold: 0.35, vol: 0.7 });
       const c = ["b", "d", "g", "m", "n", "r", "l", "s", "th", "k", "w", "t"], s = []; for (let i = 0; i < n; i++) s.push(`${pick(c)}.${pick(["o", "u", "a", "@", "E", "i", "O"])}.${Math.random() < 0.3 ? pick(["m", "n", "s", "d"]) : ""}`); return go(s, { pitch: 58 + Math.random() * 10, gap: 0.03, hold: 0.15 });
+    }
+    // Stone has no lungs. What comes out of it is mostly the room
+    const MARBLE = [["t.@.n", "r.a.", ".a."], ["d.o.", "n.o.t", "l.u.k"], ["h.i.", "s.i.z", ".@.s"], ["k.o.l", "k.o.l", "p.o.z"], ["l.i.", "t.l", "k.A.t"], ["s.t.e", "s.t.e"], ["w.i.", "w.@.", "k.A.ts"], ["b.e.", "h.i.", "n.d.y"], ["h.u.", "k.A.", "r.i.d"], ["b.l.i", "n.k"]];
+    function stone(kind, vol, pn, n) {
+      if (!ac) return; const tr = 0.8 + (n % 5) * 0.07;
+      if (kind === "whisper") throat(pick(MARBLE), { pitch: 80, tract: tr, rough: 0.85, breath: 1.7, rate: 0.58, rise: 0, hold: 0.35, gap: 0.07, vol: vol * 0.36, pan: pn, muffle: 5200, whisper: true, dest: whisperIn });
+      else { const c = ["", "m", "n", "b", "g", "r", "l", "w"], q = []; for (let i = 0; i < 6 + Math.random() * 6; i++) q.push(`${pick(c)}.${pick(["@", "u", "o", "O", "E"])}.${Math.random() < 0.25 ? pick(["m", "n"]) : ""}`); throat(q, { pitch: 52 + (n % 4) * 7, tract: tr, rough: 0.6, breath: 0.4, rate: 0.95, rise: 0, vol: vol * 0.42, pan: pn, muffle: 1100, gap: 0.04, dest: whisperIn }); }
     }
     const GL = ["layer", "switch", "stutter", "xpose", "reverse", "tape"];
     function doGlitch(kind) {
@@ -1474,6 +1553,8 @@
         case "horn": tone(sfx, "sawtooth", 82, t, 2.8, 0.04 * o, { a: 0.5 }); tone(sfx, "sawtooth", 98, t, 2.8, 0.03 * o, { a: 0.6 }); break;
         case "gull": for (let i = 0; i < 3; i++) tone(sfx, "triangle", 1150, t + i * 0.34, 0.26, 0.022 * o, { to: 780, a: 0.04 }); break;
         case "drip": tone(sfx, "sine", 900 + Math.random() * 900, t, 0.09, 0.09 * o, { to: 1900, pluck: true }); break;
+        case "wood": noise(sfx, t, 0.09, 0.42 * o, "lowpass", 420, 160); tone(sfx, "triangle", 168, t, 0.13, 0.22 * o, { to: 84, pluck: true }); tone(sfx, "sine", 390, t, 0.05, 0.07 * o, { pluck: true }); break;
+        case "grind": for (let i = 0; i < 7; i++) noise(sfx, t + i * 0.07 + Math.random() * 0.03, 0.1, (0.2 + Math.random() * 0.16) * o, "bandpass", 260 + Math.random() * 240, 190, 2.2); break;
         case "bones": for (let i = 0, a = t; i < 3 + Math.random() * 4; i++) { a += 0.05 + Math.random() * 0.16; tone(sfx, "triangle", 520 + Math.random() * 700, a, 0.05, 0.05 * o, { pluck: true }); noise(sfx, a, 0.02, 0.06 * o, "bandpass", 1900, 1400, 3); } break;
         case "clack": noise(sfx, t, 0.035, 0.6 * o, "bandpass", 1500, 900, 2); tone(sfx, "triangle", 340, t, 0.09, 0.22 * o, { to: 190, pluck: true }); tone(sfx, "sine", 120, t, 0.12, 0.25 * o, { to: 70, pluck: true }); break;
         case "rise": noise(sfx, t, 2.2, 0.3 * o, "lowpass", 90, 420); tone(sfx, "sawtooth", 36, t, 2.2, 0.06 * o, { to: 73, a: 0.6 }); break;
@@ -1503,7 +1584,7 @@
         case "deny": tone(sfx, "square", 110, t, 0.16, 0.06); break;
       }
     }
-    return { init, play, prepare, fx, voice, riddle, whisper, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
+    return { init, play, prepare, stone, fx, voice, riddle, whisper, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, rid, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
   })();
 
   // =====================================================================
@@ -1574,9 +1655,7 @@
       const g = groundUnder();
       if (g < P.y - 0.32) { const q = ropeNear(); if (q && P.ropeCD <= 0) { catchRope(q); return; } P.air = true; P.vy = 0; P.dj = true; P.leap = false; P.coyote = BODY.coyote; P.press = false; P.fell = P.y; } else P.y += (g - P.y) * Math.min(1, dt * 18);
     }
-    const ci = Math.floor(P.x / CS), cj = Math.floor(P.z / CS); if (!P.dead && ((P.y < -1.35 && P.y > -5 && "wp=".includes(at(ci, cj))) || (P.y < -7.9 && under(ci, cj) === "c") || P.y < -12) && LV === 0) die("water"); if (P.y < CF - 2.5) die("water");
-    // the stream carries off whatever it can lift
-    const Q = INLET; if (LV === 1 && !P.dead && P.y < Q.w + 0.12 && P.y > CF - 2 && P.x > Q.x && P.x < Q.end + 1 && P.z > Q.z0 - 0.2 && P.z < Q.z1 + 0.2) { if (!P.swim) { P.swim = 1; Snd.fx("splash"); } const f = 3.1 + clamp(1 - (P.x - Q.x) / 8, 0, 1) * 2.6; P.x += f * dt; P.vx *= 1 - dt * 1.5; P.vz *= 1 - dt * 2.2; P.noise = Math.max(P.noise, 4); if (Math.random() < dt * 26) parts.push({ x: P.x + rnd(-0.3, 0.3), y: Q.w, z: P.z + rnd(-0.3, 0.3), vx: 2 + rnd(-1, 1), vy: rnd(0.8, 2.2), vz: rnd(-0.8, 0.8), life: 0.4, c: UI.moon, g: 8 }); if (P.x > Q.end - 0.75) die("drain"); } else P.swim = 0;
+    const ci = Math.floor(P.x / CS), cj = Math.floor(P.z / CS); if (!P.dead && ((P.y < -1.35 && P.y > -5 && "wp=".includes(at(ci, cj))) || (P.y < -7.9 && under(ci, cj) === "c") || P.y < -12) && LV === 0) die("water"); if (P.y < RF - 5) die("water");
   }
   function catchRope(q) { P.rope = q; P.air = false; P.vy = 0; P.lean = 0; P.landV = -2; P.buf = 0; P.leap = false; P.press = false; Snd.fx("rope"); }
   function stepRope(dt, wx, wz, m) {
@@ -1596,17 +1675,18 @@
   // ---------- Nine lives ----------
   function die(why) {
     if (P.dead) return; P.dead = 1.7; G.lives--; G.livesT = 5; G.shake = 0.3; G.fadeTo = 1; P.rope = null;
-    if (why === "water") { Snd.fx("splash"); for (let i = 0; i < 18; i++) parts.push({ x: P.x + rnd(-0.3, 0.3), y: P.y, z: P.z + rnd(-0.3, 0.3), vx: rnd(-1.4, 1.4), vy: rnd(2, 5), vz: rnd(-1.4, 1.4), life: 0.9, c: UI.moon, g: 9 }); say("COLD HANDS PULL HIM UNDER."); } else if (why === "drain") { Snd.fx("splash"); say("THE DRAIN SWALLOWS. THE RIVER NEVER SAYS SORRY."); } else if (why === "hand") { Snd.fx("hurt"); say("THE DRAIN CLOSES ITS FINGERS."); } else { Snd.fx("caught"); G.haunt = 34; G.hw = 1.2; say("A SACK. A KNOT. THE LAMP GOES OUT."); }
+    if (why === "water") { Snd.fx("splash"); for (let i = 0; i < 18; i++) parts.push({ x: P.x + rnd(-0.3, 0.3), y: P.y, z: P.z + rnd(-0.3, 0.3), vx: rnd(-1.4, 1.4), vy: rnd(2, 5), vz: rnd(-1.4, 1.4), life: 0.9, c: UI.moon, g: 9 }); say("COLD HANDS PULL HIM UNDER."); } else if (why === "drain") { Snd.fx("splash"); say("THE RIVER GOES ON WITHOUT HIM."); } else if (why === "hand") { Snd.fx("hurt"); say("THE DRAIN CLOSES ITS FINGERS."); } else { Snd.fx("caught"); G.haunt = 34; G.hw = 1.2; say("A SACK. A KNOT. THE LAMP GOES OUT."); }
     glitchNow("tape");
   }
   function respawn() {
-    const c = checks[G.check], lv = c.y < -12 ? 1 : 0; if (lv !== LV) { startLoad(lv, null); return; } Object.assign(P, { x: c.x, y: c.y, z: c.z, a: c.a, vx: 0, vy: 0, vz: 0, air: false, rope: null, lean: 0, inv: 1.5, dead: 0, stun: 0, sit: 0, idle: 0, press: false, hold: 0, charge: 0, leap: false, warm: 0, stam: 1, tired: 0, sprint: false, la: c.a, eat: 0, loaf: 0, crouch: 0, noise: 0 }); C.a = c.a; C.free = 0; C.y = c.y; C.ov = 0; G.fadeTo = 0; G.eat = null;
+    const c = checks[G.check], lv = c.y < -12 ? 1 : 0; if (lv === 1) buildBelow(true); useWorld(lv); Object.assign(P, { x: c.x, y: c.y, z: c.z, a: c.a, vx: 0, vy: 0, vz: 0, air: false, rope: null, lean: 0, inv: 1.5, dead: 0, stun: 0, sit: 0, idle: 0, press: false, hold: 0, charge: 0, leap: false, warm: 0, stam: 1, tired: 0, sprint: false, la: c.a, eat: 0, loaf: 0, crouch: 0, noise: 0 }); C.a = c.a; C.free = 0; C.y = c.y; C.ov = 0; G.fadeTo = 0; G.eat = null;
     for (const f of folk) if (f.mad > 0 || f.join) calm(f, true); if (LV === 0) for (const k of catchers) { k.mode = "walk"; k.see = 0; k.wait = 0; k.lost = 0; k.hot = null; k.beat = null; k.cv = 0; k.tries = k.still = k.back = k.calm = 0; trail.length = 0; if (k.box ? Math.hypot(k.x - P.x, k.z - P.z) < 14 : Math.hypot(k.x - P.x, k.z - P.z) < 38) { let q = k.pts[Math.floor(k.pts.length / 2)]; if (!k.box) { let bs = -1; for (const p of k.land ? reach(k.y < -3 ? pass.down : passK, k.pts[0][0], k.pts[0][1], 16).filter(([i, j]) => i >= k.land[0] && j >= k.land[1] && i <= k.land[2] && j <= k.land[3]).map(([i, j]) => freeSpot(i * CS + 3.5, j * CS + 3.5, k.y)) : k.pts) { const c = Math.min(60, Math.hypot(p[0] - P.x, p[1] - P.z)) + Math.random() * 8; if (c > bs) { bs = c; q = p; } } } k.x = q[0]; k.z = q[1]; k.navT = 0; } }
   }
   function over() { G.mode = "over"; G.t = 0; Snd.fx("dead"); }
   const store = () => save({ night: { check: G.check, lit: checks.map((c) => (c.lit ? 1 : 0)), meals: fish.map((f) => (f.got ? 1 : 0)), lives: G.lives, clock: Math.round(G.clock), hints: hints.map((h) => (h.done ? 1 : 0)) } });
   function startLevel(n) {
-    useWorld(0); G.load = null;
+    G.lastArea = "OLD LONDON";
+    useWorld(0);
     Object.assign(G, { mode: "play", t: 0, fish: 0, lives: 9, clock: 0, check: 0, fade: 1, fadeTo: 0, msg: null, eat: null, livesT: 0, mealsT: 0, sniff: 0, place: "" }); ghosts.length = parts.length = wisps.length = 0;
     fish.forEach((f, i) => { f.got = !!(n && n.meals && n.meals[i]); f.k = f.got ? 1 : 0; if (f.got && !f.milk) { G.fish++; seatGhost(i); } }); checks.forEach((c, i) => { c.lit = i === 0 || !!(n && n.lit && n.lit[i]); }); hints.forEach((h, i) => { h.done = !!(n && n.hints && n.hints[i]); });
     if (n) { G.check = clamp(n.check | 0, 0, checks.length - 1); G.lives = clamp(n.lives | 0, 1, 9); G.clock = +n.clock || 0; }
@@ -1902,26 +1982,27 @@
   function zoneNow() {
     if (LV === 1) return "cata"; if (P.y < -2.2) return "sewer"; if (P.place >= 0 && places[P.place].home) return "home"; if (alleyAt(P.x, P.z, P.y)) return "alley"; for (const t of taverns) if (Math.abs(P.x - t.x) < 6.9 && Math.abs(P.z - t.z) < 6.9 && P.y < 3.2) return "tavern"; if (P.y > 3.4) return P.z > 133 ? "harbour" : "roof"; if (P.z > 119) return "harbour"; if (P.x < 28 && P.z > 28 && P.z < 70) return "church"; const i = P.x / CS, j = P.z / CS; for (const q of DARKS) if (i >= q[0] && i < q[2] && j >= q[1] && j < q[3]) return "dark"; return "street";
   }
+  function area(a, b) { if (G.lastArea === b) return; G.lastArea = b; G.title = { a, b, t: 0 }; }
   let tickN = 0;
   function stepWorld(dt) {
-    tickN++; if (LV === 0) setDoor();
+    tickN++; setDoor();
     const near = (x, z, r) => (P.x - x) ** 2 + (P.z - z) ** 2 < r * r; P.place = LV ? -1 : placeOf(P.x, P.z, P.y); G.zone = zoneNow(); const W1 = { cata: 0.12, home: 0.06, alley: 1.2, roof: 1.5, harbour: 1.35, dark: 1.7, sewer: 0.15, tavern: 0.05, church: 1.15, street: 0.9 }[G.zone]; G.wz += (W1 - G.wz) * Math.min(1, dt); G.gloom += (({ home: 0.5, alley: 0.3, dark: 0.42, church: 0.85, roof: 1.1, street: 0.82, harbour: 0.95, tavern: 0.7 }[G.zone] || 0.8) - G.gloom) * Math.min(1, dt * 0.8);
     P.noise = Math.max(0, P.noise - dt * 12); const v = Math.hypot(P.vx, P.vz); if (!P.air && !P.rope) P.noise = Math.max(P.noise, P.sneaking || P.tired > 0 ? 0.4 : P.sprint ? 8 : v > 3 ? 5 : v > 1 ? 2.2 : 0); P.lit += (lightLevel(P.x, P.y + 0.3, P.z) * (G.zone === "alley" ? 0.2 : 1) - P.lit) * Math.min(1, dt * 4); P.hid = G.zone === "alley" || (P.lit < 0.24 && (P.sneaking || v < 0.3)); P.hidK += ((P.hid ? 1 : 0) - P.hidK) * Math.min(1, dt * 2.5); if (P.tired > 0 && Math.floor(P.tired / 0.42) !== Math.floor((P.tired + dt) / 0.42)) Snd.fx("pant");
     if (G.eat) stepEat(dt); else if (!P.air && !P.rope && !P.dead && P.stun <= 0 && !P.sprint && !folk.some((k) => k.mad > 0 && Math.hypot(k.x - P.x, k.z - P.z) < 3.5)) for (const f of fish) if (!f.got && near(f.x, f.z, 0.95) && Math.abs(P.y - f.y) < 0.4) { G.eat = { f, t: f.k > 0.02 && !f.milk ? 1.1 + f.k * 4.7 : 0, n: -1 }; G.place = f.name; G.placeT = 4; P.vx = P.vz = 0; P.press = false; Snd.fx("sniff"); if (P.place >= 0) for (const k of folk) if (k.place === P.place && k.kind !== "sleeper" && !f.milk) { const q = Math.hypot(k.x - P.x, k.z - P.z); if (k.heed && q < 5.5) { k.stay += 2; if (R() < (k.kind === "keeper" ? 0.7 : 0.16) * k.temper) { k.warn = 1.6 + R() * 1.4; k.vt = 0.3; k.said = 0; stand(k); } } } }
     checks.forEach((c, i) => { if (near(c.x, c.z, 1.9) && Math.abs(P.y - c.y) < 0.8) { if (G.check !== i || !c.lit) { if (!c.lit) { Snd.fx("soul"); sparkle(c.lx, c.ly + 0.6, c.lz, pk("#5ab8ff"), 16); G.place = c.name; G.placeT = 4; G.lives = Math.min(9, G.lives + 1); } c.lit = true; G.check = i; store(); } } });
     if (G.t > 6 && !G.msg && !G.eat) for (const h of hints) if (!h.done && near(h.x, h.z, h.r) && Math.abs(P.y - h.y) < 1.6) { h.done = true; say(h.t, 6); break; }
-    for (const r of rats) stepRat(r, dt); if (LV === 0) { let fi = 0; for (const f of folk) { fi++; if (!farFolk(f, dt, fi)) stepFolk(f, dt); } for (const c of crows) stepCrow(c, dt); for (const s of strays) stepStray(s, dt); for (const g of ghosts) stepGhost(g, dt); stepTrail(dt); P.seen = 0; let ki = 0; for (const k of catchers) { ki++; if (!farCatcher(k, dt, ki)) stepCatcher(k, dt); if (Math.hypot(k.x - P.x, k.z - P.z) < 18) P.seen = Math.max(P.seen, k.mode === "chase" || k.mode === "wind" ? 1 : Math.max(k.see * 0.8, k.mode === "track" || k.mode === "search" ? 0.3 : 0)); } for (const f of folk) if (f.mad > 0) P.seen = Math.max(P.seen, 0.85);
+    for (const r of rats) stepRat(r, dt); const here0 = LV; if (here0 === 0 || P.y > -6) { if (here0) useWorld(0); let fi = 0; for (const f of folk) { fi++; if (!farFolk(f, dt, fi)) stepFolk(f, dt); } for (const c of crows) stepCrow(c, dt); for (const s of strays) stepStray(s, dt); for (const g of ghosts) stepGhost(g, dt); stepTrail(dt); P.seen = 0; let ki = 0; for (const k of catchers) { ki++; if (!farCatcher(k, dt, ki)) stepCatcher(k, dt); if (Math.hypot(k.x - P.x, k.z - P.z) < 18) P.seen = Math.max(P.seen, k.mode === "chase" || k.mode === "wind" ? 1 : Math.max(k.see * 0.8, k.mode === "track" || k.mode === "search" ? 0.3 : 0)); } for (const f of folk) if (f.mad > 0) P.seen = Math.max(P.seen, 0.85);
     if (P.y < -3 && P.y > -12) for (const g of grates) { const u = ((time + g.ph) % 4.4) / 4.4, was = g.up; g.up = u < 0.6 ? (u > 0.45 ? 0.16 + Math.sin(time * 30) * 0.03 : 0) : u < 0.66 ? mixn(0.16, 1, (u - 0.6) / 0.06) : u < 0.84 ? 1 : 1 - (u - 0.84) / 0.16; const d = Math.hypot(P.x - g.x, P.z - g.z); if (was < 0.3 && g.up >= 0.3 && d < 10) Snd.fx("hand", clamp(1.1 - d / 10, 0.1, 1), pan(g)); if (g.up > 0.5 && d < 0.55 && P.y < SF + 0.8 && P.inv <= 0) die("hand"); }
-    stepWhispers(dt); } else P.seen = 0;
+    stepWhispers(dt); if (here0) useWorld(here0); } else P.seen = 0;
     // every meal gives itself away a little: a thread of smell rising from it
     if (LV === 0) for (const f of fish) if (!f.got && !f.milk && (f.x - P.x) ** 2 + (f.z - P.z) ** 2 < 400 && Math.abs(f.y - P.y) < 9 && Math.random() < dt * 7) parts.push({ x: f.x + rnd(-0.12, 0.12), y: f.y + 0.12, z: f.z + rnd(-0.12, 0.12), vx: rnd(-0.1, 0.1), vy: rnd(0.25, 0.5), vz: rnd(-0.1, 0.1), life: rnd(0.9, 1.9), c: pk("#6fb9b4"), g: -0.05 });
     // sniffing the air: a pale ribbon drifts toward the nearest meal
-    if (G.sniff > 0) { G.sniff -= dt; if (Math.random() < dt * 34) { let b = null, bd = 1e9; for (const f of fish) if (!f.got && !f.milk) { const d = Math.hypot(f.x - P.x, f.z - P.z); if (d < bd) { bd = d; b = f; } } const T = b ? [b.x, b.y, b.z] : G.zone === "cata" ? [COURT.x, CF + 2, COURT.z] : [22, 1, 49], a = Math.atan2(T[0] - P.x, T[2] - P.z), up = clamp((T[1] - P.y) * 0.16, -0.5, 0.9); wisps.push({ x: P.x + Math.sin(a) * 0.6, y: P.y + 0.5, z: P.z + Math.cos(a) * 0.6, a, up, t: 0, s: rnd(0, 6) }); } }
+    if (G.sniff > 0) { G.sniff -= dt; if (Math.random() < dt * 34) { let b = null, bd = 1e9; for (const f of fish) if (!f.got && !f.milk) { const d = Math.hypot(f.x - P.x, f.z - P.z); if (d < bd) { bd = d; b = f; } } const T = b ? [b.x, b.y, b.z] : G.zone === "cata" ? (P.y < CF - 3 ? [27, RF + 1, 141.7] : [COURT.x, CF + 2, COURT.z]) : [22, 1, 49], a = Math.atan2(T[0] - P.x, T[2] - P.z), up = clamp((T[1] - P.y) * 0.16, -0.5, 0.9); wisps.push({ x: P.x + Math.sin(a) * 0.6, y: P.y + 0.5, z: P.z + Math.cos(a) * 0.6, a, up, t: 0, s: rnd(0, 6) }); } }
     for (let i = wisps.length - 1; i >= 0; i--) { const w = wisps[i]; w.t += dt; w.x += Math.sin(w.a + Math.sin(w.t * 3 + w.s) * 0.7) * 3 * dt; w.z += Math.cos(w.a + Math.sin(w.t * 3 + w.s) * 0.7) * 3 * dt; w.y += (w.up + Math.sin(w.t * 4 + w.s) * 0.3) * dt; if (w.t > 2.6) wisps.splice(i, 1); }
     if (LV === 0) for (const s of smokes) if ((s[0] - P.x) ** 2 + (s[2] - P.z) ** 2 < 500 && Math.random() < dt * 2.2) parts.push({ x: s[0], y: s[1], z: s[2], vx: rnd(0.2, 0.5) + windAt(), vy: rnd(0.5, 0.9), vz: rnd(-0.2, 0.2), life: 2, c: UI.dim, g: -0.1 });
-    // the church door, from either side
-    if (LV === 0) { if (doorOpen() && P.x < 21.5 && P.x > 19 && Math.abs(P.z - 49) < 1.15 && P.y < 2 && !P.dead) startLoad(1, { x: 18.4, y: -0.5, z: 49, a: -Math.PI / 2 }); }
-    else { stepRiddler(dt); if (P.x > 19.9 && P.y > -1 && !P.dead) startLoad(0, { x: 24.6, y: 0, z: 49, a: Math.PI / 2 }); }
+    // No gate, no curtain: he walks down, and somewhere on the second step the one map hands him to the other. Both know the floor he stands on
+    if (LV === 0) { if (doorOpen() && P.x < 19.1 && P.x > 14 && Math.abs(P.z - 49) < 2 && P.y < 1.5 && !P.dead) { useWorld(1); P.place = -1; G.zone = "cata"; area("CHAPTER ONE", "THE CATACOMBS"); } else if (G.fish >= MEALS && (!WORLDS[1].built || builder)) buildBelow(false); }
+    else { stepRiddler(dt); stepBusts(dt); const cd = Math.hypot(P.x - COURT.x, P.z - COURT.z); if (P.x > 19.8 && P.x < 34 && P.y > -1 && !P.dead) { useWorld(0); area("CHAPTER ONE", "OLD LONDON"); } else if (cd < 14.8) area("THE CATACOMBS", "THE ROUND COURT"); else if (G.lastArea === "OLD LONDON" || (G.lastArea === "THE ROUND COURT" && cd > 30)) G.lastArea = "THE CATACOMBS"; }
   }
   function sniffKey() { if (G.sniff <= 0 && !G.eat) { G.sniff = 1.7; Snd.fx("sniff"); } }
   function meowKey() { if (G.zone === "cata") askRiddler(); for (const f of folk) if (f.kind !== "digger" && f.kind !== "sleeper" && !(f.mad > 0) && f.place >= 0 && Math.hypot(f.x - P.x, f.z - P.z) < 13 && R() < 0.16 * f.temper) { f.cool = 0; f.join = 0.3 + R(); f.gen = 0; }      // shouting at the door of a tavern is a fine way to empty it
@@ -2029,6 +2110,20 @@
     const dir = (x, y, z) => { const x1 = x * cr - y * sr, y1 = x * sr + y * cr, y2 = y1 * cp - z * s1, z2 = y1 * s1 + z * cp; return [-cy * x1 + sy * z2, y2, sy * x1 + cy * z2]; };
     return { dir, at: (x, y, z) => { const d = dir(x, y + 0.14, z); return [o[0] + d[0] * k, o[1] + (d[1] - 0.14) * k, o[2] + d[2] * k]; }, yaw };
   };
+  // The small ones on the wall shelves: the same bone, set once, never moving. Their corners are worked out the first time and kept
+  function drawShelfSkulls() {
+    for (const q of skullsIn) {
+      const dx = q.x - cam.x, dz = q.z - cam.z; if (dx * dx + dz * dz > 170 || Math.abs(q.y - cam.y) > 6) continue; const dep = visible([q.x, q.y, q.z], 0.3); if (dep < 0.25) continue;
+      if (!q.w) { q.w = new Float32Array(SK.n * 3); const c = Math.cos(q.yaw), s = Math.sin(q.yaw); for (let i = 0; i < SK.n; i++) { const x = (SK.p[i * 3] / 127) * q.s, y = (SK.p[i * 3 + 1] / 127) * q.s, z = (SK.p[i * 3 + 2] / 127) * q.s; q.w[i * 3] = q.x - c * x + s * z; q.w[i * 3 + 1] = q.y + y; q.w[i * 3 + 2] = q.z + s * x + c * z; } }
+      lightFor([q.x, q.y - 0.4, q.z]); const K = norm([-cam.f[0] * 0.7 - cam.r[0] * 0.3, 0.55, -cam.f[2] * 0.7 - cam.r[2] * 0.3]), U = LT.lamp, w = q.w, la = LT.lampAmt, vis = 1 - clamp(1 - Math.exp(-Math.pow(dep / 19, 1.6)), 0, 0.95); let near = false;
+      for (let i = 0; i < SK.n; i++) { const p = scr([w[i * 3], w[i * 3 + 1], w[i * 3 + 2]]); SK.s[i] = p; if (p[2] > 8) near = true; } if (near) continue;
+      for (const t of SK.tris) {
+        const a = t[0][0] * 3, b = t[1][0] * 3, c = t[2][0] * 3; let nx = (w[b + 1] - w[a + 1]) * (w[c + 2] - w[a + 2]) - (w[b + 2] - w[a + 2]) * (w[c + 1] - w[a + 1]), ny = (w[b + 2] - w[a + 2]) * (w[c] - w[a]) - (w[b] - w[a]) * (w[c + 2] - w[a + 2]), nz = (w[b] - w[a]) * (w[c + 1] - w[a + 1]) - (w[b + 1] - w[a + 1]) * (w[c] - w[a]); const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l;
+        if (nx * (w[a] - cam.x) + ny * (w[a + 1] - cam.y) + nz * (w[a + 2] - cam.z) > 0) { nx = -nx; ny = -ny; nz = -nz; } const lv = Math.round((0.1 + Math.max(0, nx * K[0] + ny * K[1] + nz * K[2]) * 0.26) * 10) / 10, lu = Math.round(Math.max(0, nx * U[0] + ny * U[1] + nz * U[2]) * la * 12) / 10;
+        triTex(SK.s[t[0][0]], SK.s[t[1][0]], SK.s[t[2][0]], t, (lv * 0.84 + lu * 1.1) * vis, (lv * 0.92 + lu * 0.72) * vis, (lv * 1.14 + lu * 0.42) * vis);
+      }
+    }
+  }
   function drawRiddler() {
     const R0 = RID, dep = visible([R0.x, R0.y || CF + 2, R0.z], 1.4); if (dep < 0 || dep > 30) return; if (!R0.y) R0.y = CF + COURT.top + 0.85;
     const F = ridFrame(), cj = Math.cos(R0.jaw), sj = Math.sin(R0.jaw), p = SK.p, w = SK.w, pulse = 0.85 + 0.15 * Math.sin(time * 2.1) + 0.05 * Math.sin(time * 7.3); R0.F = F;
@@ -2051,49 +2146,113 @@
     for (const q of torches) { const dx = q.x - cam.x, dz = q.z - cam.z; if (dx * dx + dz * dz > 700 || (q.small && RID.glow < 0.05)) continue; const v = view([q.x, q.y, q.z]); if (v[2] < 0.3) continue; const s = scr([q.x, q.y, q.z]), h = ((q.small ? 0.2 : 0.42) * cam.foc) / v[2] * (0.85 + 0.2 * Math.sin(time * 9 + q.k) * Math.sin(time * 5.1 + q.k * 2)) * (q.small ? RID.glow : 1), w = h * 0.34, fd = v[2] > 17 ? 0.6 : 1;
       for (let y = 0; y <= h; y++) { const t = y / h, sw = Math.sin(t * 5 - time * 11 + q.k) * t * w * 0.6, hw = w * Math.sin(Math.min(1, t * 1.35 + 0.22) * Math.PI) * (1 - t * 0.35); for (let x = -Math.ceil(hw); x <= hw; x++) { const X = Math.round(s[0] + x + sw), Y = Math.round(s[1] - y), i = Y * W + X; if (X < 0 || Y < 0 || X >= W || Y >= VH || s[2] * 1.04 < zb[i]) continue; const c = Math.abs(x) / (hw + 0.01) + t * 0.75 + (BAYER[(Y & 3) * 4 + (X & 3)] - 0.5) * 0.3; buf[i] = c < 0.55 ? pack(255 * fd, 238 * fd, 170 * fd) : c < 1 ? pack(255 * fd, 170 * fd, 51 * fd) : pack(221 * fd, 85 * fd, 17 * fd); } } }
     // spray where the river comes down
-    const Q = INLET, d = Math.hypot(cam.x - 9, cam.z - Q.z); if (d < 26 && cam.y < -12) for (let i = 0; i < 46; i++) { const t = (time * (0.9 + hash(i) * 0.6) + hash(i, 4)) % 1, a = hash(i, 2) * 6.28, r = t * (0.5 + hash(i, 3) * 1.2); put([9.2 + Math.cos(a) * r, Q.w + t * (2.2 + hash(i, 5) * 1.6) - t * t * 3.6, Q.z + (hash(i, 6) - 0.5) * 3.4 + Math.sin(a) * r], t < 0.5 ? pk("#aebfcc") : pk("#5f7486")); }
+    const Q = RIVER, d = Math.hypot(cam.x - 20, cam.z - 94); if (d < 34 && cam.y < CF - 2) for (let i = 0; i < 90; i++) { const t = (time * (0.8 + hash(i) * 0.6) + hash(i, 4)) % 1, a = hash(i, 2) * 6.28, r = t * (0.6 + hash(i, 3) * 1.6); put([13.8 + hash(i, 6) * 13 + Math.cos(a) * r, Q.y + t * (3 + hash(i, 5) * 2.4) - t * t * 5, 94.2 + Math.sin(a) * r], t < 0.5 ? pk("#aebfcc") : pk("#5f7486"), i % 5 ? 1 : 2); }
   }
 
   // =====================================================================
-  //  BETWEEN TWO LEVELS. Fade, then a small black cat on a stair while the
-  //  next place is built a few rows per frame, its music is tuned, and its
-  //  first views are drawn once in the dark so nothing stutters later.
+  //  NO LOADING. The catacombs are laid in the background, a couple of
+  //  milliseconds a frame, from the moment the fifth meal is eaten. The church
+  //  slab stands until they are ready, which is long before he can get there.
   // =====================================================================
-  function startLoad(to, spawn) {
-    if (G.mode === "load") return; G.mode = "load"; G.t = 0; G.load = { to, spawn, dark: G.fade > 0.95, steps: null, done: false, k: 0, n: 0 }; P.press = false; P.sprint = false; P.rope = null; P.dead = 0; G.msg = null; G.place = ""; G.placeT = 0; G.title = null; if (spawn) Snd.fx("open");
+  let builder = null;
+  function* belowSteps() { yield* buildCatacombs(); for (const q of Snd.prepare()) yield "slow"; }
+  function buildBelow(now) {
+    if (WORLDS[1].built && !builder) return; if (!builder) builder = belowSteps(); const back = LV, t0 = performance.now(); useWorld(1); layer = 2;
+    for (;;) { const q = builder.next(); if (q.done) { builder = null; startRiver(); break; } if (!now && (q.value === "slow" || performance.now() - t0 > 2)) break; } layer = 0; useWorld(back);
   }
-  const VIEWS = [[[16, -1.7, 49, -1.57], [8.75, -14, 68, 0], [12, CF, 97, 0.9], [18, CF, 110, 2.8], [46, CF, 113.8, 1.57], [60, CF, 106.8, 1.57], [27, CF, 137, 2.2], [104, CF, 117.25, 1.57], [112, CF + 1.4, 117.25, 1.57]], [[24.6, 0, 49, 1.57], [30, 0, 45, 0.6], [26, 0, 60, 3]]];
   function warmView(v) { const k = [P.x, P.y, P.z, P.a, C.a, C.y]; Object.assign(P, { x: v[0], y: v[1], z: v[2], a: v[3] }); C.a = v[3]; C.y = v[1]; C.d = 3; setCam(v[0] - Math.sin(v[3]) * 2.6, v[1] + 1.2, v[2] - Math.cos(v[3]) * 2.6, v[3], 0.15, 205); renderPlay(); [P.x, P.y, P.z, P.a, C.a, C.y] = k; }
-  function* loadSteps(L) {
-    if (L.to === 1 && !WORLDS[1].built) yield* buildCatacombs(); if (L.to === 1) { for (const q of Snd.prepare()) yield "slow"; }
-    G.zone = L.to ? "cata" : "church"; P.place = -1; for (const n of L.seen ? [1] : [8, 8, 4, 2, 1]) for (const v of VIEWS[L.to ? 0 : 1]) { rowStep = n; warmView(v); rowStep = 1; yield "slow"; }          // first a few rows of each view, then whole ones
-  }
-  function stepLoad(dt) {
-    const L = G.load; if (!L.dark) { G.fade = Math.min(1, G.t / 0.55); if (G.t > 0.6) { L.dark = true; G.t = 0; } return; }
-    if (!L.steps) { useWorld(L.to); parts.length = wisps.length = 0; RID.smoke.length = 0; trail.length = 0; P.seen = 0; P.hidK = 0; G.zone = L.to ? "cata" : "church"; L.steps = loadSteps(L); L.seen = !!WORLDS[1].seen; WORLDS[1].seen = true; L.n = L.seen ? 8 : 108; }
-    const t0 = performance.now(); while (!L.done && performance.now() - t0 < 5) { const q = L.steps.next(); L.k++; if (q.done) L.done = true; else if (q.value === "slow") break; }
-    if (L.done && G.t > 2.9) {
-      G.load = null; G.mode = "play"; G.t = 0; G.fade = 1; G.fadeTo = 0; if (L.spawn) { const c = L.spawn; Object.assign(P, { x: c.x, y: Math.max(c.y, groundAt(c.x, c.z, c.y + 0.6)), z: c.z, a: c.a, la: c.a, vx: 0, vy: 0, vz: 0, air: false, inv: 1.5, stun: 0, dead: 0, leap: false, fell: 0, noise: 0, warm: 0, sit: 0, idle: 0, crouch: 0, eat: 0 }); C.a = c.a; C.y = P.y; C.free = 0; C.ov = 0; C.d = 2.2; } else respawn();
-      if (L.to) G.title = { a: "CHAPTER ONE", b: "THE CATACOMBS", t: 0 }; else if (L.spawn) G.title = { a: "CHAPTER ONE", b: "OLD LONDON", t: 0 }; stepCam(0.0001);
-    }
-  }
-  // The picture: the stair runs past under his paws, down to the crypt or up to the street
-  function renderLoad() {
-    const L = G.load, s = L.to ? 1 : -1, t = G.t, k0 = clamp(t / 0.4, 0, 1), go = t * 46, w = 30, h = 15;
-    for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) {                // stone steps, lit by nothing in particular
-      const u = x + go, n = Math.floor(u / w), top = 118 + s * (n * h - (go / w) * h - (W / 2 / w) * h), d = y - top, v = u - n * w, b = ((y & 3) << 2) | (x & 3), i = y * W + x; let l = 3;
-      if (d >= 0) { const gl = Math.max(0, 1 - Math.hypot((x - CX) / 120, (y - 112) / 74)); l = d < 2 ? 66 : v < 1.5 && d < h ? 10 : 24 + hash(n, (d / 9) | 0) * 14 - d * 0.16; l = Math.max(3, l) * (0.2 + gl * 1.5); } l *= k0;
-      buf[i] = (255 << 24) | (QT[(Math.min(255, l * 1.45) | 0) << 4 | b] << 16) | (QT[(Math.min(255, l * 1.08) | 0) << 4 | b] << 8) | QT[(Math.min(255, l * 0.9) | 0) << 4 | b];
-    }
-    zb.fill(0); eyesSeen.length = 0; setCam(0, 0.62, 7.2, Math.PI, 0, 420); LT.moon = norm([0.2 * s, 0.75, -0.6]); LT.lamp = norm([0, 1, 0]); LT.lampAmt = 0; LT.rim = 1.5 * k0; LT.amb = 0.11; const D = DESIGNS[G.cat], ph = t * 7.4, b0 = brain[G.cat], st = (go % w) / w;
-    drawCat(D, { sit: 0, t: time, phase: ph, wind: 0.35, hy: 0.25 * Math.sin(t * 0.9), hp: L.to ? 0.12 : -0.1, blink: b0.blink, ear: b0.ear, amp: 0.85, run: 0.12, air: 0, vy: 0, crouch: 0.14, rope: 0, roll: 0, paw: 0, wig: 0, bend: 0, tl: 0, tv: 0, tuck: 0, eat: 0, chew: 0, loaf: 0, sprint: 0, tired: 0, stretch: 0 }, [0, -0.1 - st * 0.02, 0], Math.PI / 2); eyeGlow(1); vignette(1.1);
-    const p = clamp(L.k / Math.max(1, L.n), 0, 1) * clamp(t / 2.7, 0, 1); for (let i = 0; i < 7; i++) icon(PAW, CX - 50 + i * 15, 176 + (i & 1) * 4, p > i / 7 ? UI.moon : pk("#1c2338"), p > i / 7 ? UI.moon : pk("#1c2338"));
-    if (t > 2.65) fadeBy((t - 2.65) / 0.25);
+  // Every material once, side by side, so the shader has met them all before the player does
+  function swatches() {
+    setCam(0, 0, 0, 0, 0, 205); faces.length = 1; zb.fill(0); ids.fill(0); polyMask = -1; lamps = halosL = [{ x: 0, y: 1, z: 2, c: [1, 0.5, 0.2], f: 1, k: 1 }, { x: 1, y: 0, z: 3, c: [0.2, 0.5, 1], f: 1, k: 2 }];
+    for (let m = 1; m < 37; m++) { polyWorld = m > 27 ? 1 : 0; const x = ((m - 1) % 6) - 3, y = Math.floor((m - 1) / 6) - 3; for (const [o, n] of [[0, [0, 0, -1]], [0.5, [0, 1, 0]]]) poly([[x + o, y * 0.6, 4], [x + o + 0.5, y * 0.6, 4], [x + o + 0.5, y * 0.6 + 0.6, 4.2], [x + o, y * 0.6 + 0.6, 4.2]], face(n, m, [0, 0], 1, 0, -2, 4, 4, 0.6, { h1: 0, h2: 3 })); } polyWorld = 0; shadeStreet([0, 9, 0]);
   }
   // While the player picks a cat, the city is drawn a few times behind his back, so the first street is as smooth as the last
   let warmN = 0;
   function warmCity() {
-    if (!auto || warmN > 14 || G.t < 0.8 || Math.floor(G.t * 4) <= warmN) return; const k = warmN++; if (k === 0) populate(); const V = [[21, 0, 20, 0.6], [45, 0, 30, 0], [60, 0, 48, 1.2], [73, 0, 58, 3], [94, 0, 60, 0.4], [94, 0, 121, 1.5], [125, 0, 121, 2.2], [45.5, topAtWorld(45.5, 66.5), 66.5, 1], [115, -6, 50, 0], [56, 0, 110, 0.3], [140, 2, 145, -1.2]], C6 = catchers[k % catchers.length], f = folk[(k * 5) % folk.length], z = G.zone; let v = V[k % V.length]; if (k > 10) v = k & 1 ? [C6.x, C6.y, C6.z + 4, Math.PI] : [f.x, f.y, f.z + 3, Math.PI]; LT.lampAmt = 0; warmView(v); G.zone = z;
+    if (!auto || warmN > 24 || G.t < 0.8 || Math.floor(G.t * 5) <= warmN) return; const k = warmN++; if (k === 0) populate(); if (k > 14) { swatches(); return; } const V = [[21, 0, 20, 0.6], [45, 0, 30, 0], [60, 0, 48, 1.2], [73, 0, 58, 3], [94, 0, 60, 0.4], [94, 0, 121, 1.5], [125, 0, 121, 2.2], [45.5, topAtWorld(45.5, 66.5), 66.5, 1], [115, -6, 50, 0], [56, 0, 110, 0.3], [140, 2, 145, -1.2]], C6 = catchers[k % catchers.length], f = folk[(k * 5) % folk.length], z = G.zone; let v = V[k % V.length]; if (k > 10) v = k & 1 ? [C6.x, C6.y, C6.z + 4, Math.PI] : [f.x, f.y, f.z + 3, Math.PI]; LT.lampAmt = 0; warmView(v); G.zone = z;
+  }
+
+  // =====================================================================
+  //  DRIFTWOOD. The river brings it, the river takes it. Four lanes, each a
+  //  little faster or slower than the next, and every piece with its own temper.
+  // =====================================================================
+  const WOODS = {                                                  // half width, height above the water, half length; how it takes a cat's weight
+    log: { w: 0.36, h: 0.3, l: 1.9, dip: 0.07, sink: 0, roll: 0.05 }, beam: { w: 1.5, h: 0.22, l: 0.34, dip: 0.08, sink: 0, roll: 0.03 }, raft: { w: 0.95, h: 0.2, l: 1.25, dip: 0.05, sink: 0, roll: 0.02 },
+    coffin: { w: 0.46, h: 0.38, l: 1.15, dip: 0.09, sink: 0, roll: 0.05 }, barrel: { w: 0.46, h: 0.5, l: 0.46, dip: 0.12, sink: 0.22, roll: 0.09 }, crate: { w: 0.6, h: 0.42, l: 0.6, dip: 0.1, sink: 0.12, roll: 0.06 },
+  }, LANES = [[14.1, 2.1], [17.45, 2.85], [20.65, 2.15], [23.9, 2.75]], wood = [], DECK = ["raft", "log", "coffin", "raft", "barrel", "beam", "crate", "log", "coffin", "raft"];
+  let deal = 0;
+  function refit(m) { const k = DECK[deal++ % DECK.length]; m.kind = k; m.t = WOODS[k]; m.seed = (deal * 0.37) % 1; m.down = 0; m.told = false; m.lantern = k === "raft"; }
+  function startRiver() {
+    wood.length = 0; riverSolids.length = 0; deal = 0; for (const s of WORLDS[1].solids) if (s.x1 > RIVER.x0 - 1.5 && s.x0 < RIVER.x1 + 0.5 && s.z1 > RIVER.z0 - 0.5 && s.z0 < RIVER.z1 + 4 && s.y0 < CF) riverSolids.push(s);
+    for (let i = 0; i < 44; i++) { const lane = i % 4, m = { lane, ph: i * 1.7, z: 93 + ((i >> 2) * 6.8 + lane * 2.9) % 75, x: LANES[lane][0], y: RIVER.y, vx: 0, vz: LANES[lane][1], load: 0, s: { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0, gx: 0, gz: 0, wood: true } }; refit(m); wood.push(m); riverSolids.push(m.s); } moveWood(0);
+  }
+  const overRiver = () => LV === 1 && P.x > RIVER.x0 && P.x < RIVER.x1 && P.z > RIVER.z0 && P.z < RIVER.z1;
+  function moveWood(dt) {
+    for (const m of wood) {
+      const ox = m.x, t = m.t; m.z += m.vz * dt; if (m.z > RIVER.z1 - 3.5) { m.z = RIVER.z0 + 0.4 - hash(m.ph, deal) * 1.5; refit(m); } m.x = LANES[m.lane][0] + Math.sin(m.z * 0.11 + m.ph) * 0.3; m.vx = dt ? (m.x - ox) / dt : 0; if (Math.abs(m.vx) > 3) m.vx = 0;
+      const on = P.ride === m; m.load += ((on ? 1 : 0) - m.load) * Math.min(1, dt * 5); m.down = on ? m.down + t.sink * dt : Math.max(0, m.down - dt * 0.4); const out = smooth(RIVER.z1 - 8, RIVER.z1 - 3.5, m.z) * 1.4, inn = (1 - smooth(92, 95, m.z)) * 0.9;
+      m.y = RIVER.y + Math.sin(time * 1.5 + m.ph * 3) * 0.045 + Math.sin(time * 0.9 + m.z * 0.4) * 0.04 - m.load * t.dip - m.down - out - inn; m.roll = Math.sin(time * 1.2 + m.ph * 2) * t.roll + (on ? clamp((P.x - m.x) / t.w, -1, 1) * t.roll * 1.6 : 0); m.yaw = Math.sin(m.z * 0.16 + m.ph * 2) * 0.1;
+      const s = m.s; s.x0 = m.x - t.w; s.x1 = m.x + t.w; s.z0 = m.z - t.l; s.z1 = m.z + t.l; s.y0 = m.y - 0.6; s.y1 = m.y + t.h;
+    }
+  }
+  // Runs just before his own step: whatever he stands on takes him along, and goes on carrying him through a jump
+  function stepRiver(dt) {
+    if (P.y > CF - 2 || P.x > 40) { P.ride = null; P.cx = P.cz = P.wet = 0; return; } moveWood(dt); const was = P.ride; P.ride = null;
+    if (!P.air && !P.dead && overRiver()) for (const m of wood) { const s = m.s; if (P.x > s.x0 - 0.2 && P.x < s.x1 + 0.2 && P.z > s.z0 - 0.2 && P.z < s.z1 + 0.2 && Math.abs(P.y - s.y1) < 0.2) { P.ride = m; break; } }
+    const m = P.ride;
+    if (m) { if (was !== m) { P.vx *= 0.12; P.vz *= 0.12;                // claws in
+        Snd.fx("wood", clamp(0.5 + m.t.l * 0.2, 0.4, 1)); for (let i = 0; i < 5; i++) splash(m.x + rnd(-m.t.w, m.t.w), m.z + rnd(-m.t.l, m.t.l)); } P.cx = m.vx; P.cz = m.vz; P.x += m.vx * dt; P.z += m.vz * dt; P.y = m.s.y1; P.wet = 0; if (m.down > 0.3 && !m.told) { m.told = true; say("IT IS GOING UNDER."); } }
+    else if (P.air) { P.x += (P.cx || 0) * dt; P.z += (P.cz || 0) * dt; }
+    else if (overRiver() && P.y < RIVER.y - 0.1) {                 // in the water: a few strokes, no more
+      if (!P.wet) { Snd.fx("splash"); for (let i = 0; i < 14; i++) splash(P.x + rnd(-0.4, 0.4), P.z + rnd(-0.4, 0.4)); } P.wet = (P.wet || 0) + dt; const f = RIVER.flow + 0.5; P.cx = 0; P.cz = f; P.z += f * dt; slack(1.7); P.hold = Math.min(P.hold, 0.02); P.noise = Math.max(P.noise, 4); if (Math.random() < dt * 30) splash(P.x + rnd(-0.3, 0.3), P.z + rnd(-0.3, 0.3)); if (P.wet > 2.1) die("water");
+    } else { P.cx = P.cz = 0; P.wet = Math.max(0, (P.wet || 0) - dt * 0.8); }
+    if (P.air && P.wet > 0) { P.wet += dt * 0.5; slack(2.6); } if (overRiver() && P.z > RIVER.z1 - 4.5 && P.y < RF - 0.1 && !P.dead) die("drain");
+  }
+  const slack = (top) => { const v = Math.hypot(P.vx, P.vz); if (v > top) { P.vx *= top / v; P.vz *= top / v; } };       // a wet cat is a slow cat
+  const splash = (x, z) => parts.push({ x, y: RIVER.y + 0.02, z, vx: rnd(-0.7, 0.7), vy: rnd(0.8, 2.3), vz: RIVER.flow + rnd(-0.6, 0.6), life: rnd(0.25, 0.5), c: Math.random() < 0.5 ? UI.moon : pk("#6d8296"), g: 8 });
+  function drawWood() {
+    if (cam.y > CF - 1 || cam.x > 42) return;
+    for (const m of wood) {
+      const dx = m.x - cam.x, dz = m.z - cam.z; if (dx * dx + dz * dz > 1100 || dx * cam.f[0] + dz * cam.f[2] < -3) continue; const t = m.t, cy = Math.cos(m.yaw), sy = Math.sin(m.yaw), cr = Math.cos(m.roll), sr = Math.sin(m.roll), dir = (x, y, z) => { const x1 = x * cr - y * sr, y1 = x * sr + y * cr; return [x1 * cy + z * sy, y1, -x1 * sy + z * cy]; }, pt = (x, y, z) => { const d = dir(x, y, z); return [m.x + d[0], m.y + d[1], m.z + d[2]]; };
+      const Q = (P4, n, along, mat = 31, sd = m.seed) => { const p = P4.map((q) => pt(q[0], q[1], q[2])), N = dir(n[0], n[1], n[2]); if (N[0] * (cam.x - p[0][0]) + N[1] * (cam.y - p[0][1]) + N[2] * (cam.z - p[0][2]) <= 0) return; const A = dir(along[0], along[1], along[2]); poly(p, face(N, mat, [p[0][0], p[0][2]], A[0], A[2], m.y - 0.3, 9, 9, sd)); };
+      const bx = (x0, x1, y0, y1, z0, z1, sd, mat) => { const al = z1 - z0 > x1 - x0 ? [0, 0, 1] : [1, 0, 0]; Q([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], [0, 1, 0], al, mat, sd); Q([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], [0, 0, 1], mat, sd); Q([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], [1, 0, 0], [0, 0, 1], mat, sd); Q([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [0, 0, -1], [1, 0, 0], mat, sd); Q([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], [1, 0, 0], mat, sd); };
+      const w = t.w, h = t.h, l = t.l, k = m.kind;
+      if (k === "log" || k === "beam") {
+        const along = k === "log", R = along ? w : l, L2 = along ? l : w, c = h - R * 0.92, ring = Array.from({ length: 7 }, (_, i) => { const a = 0.45 + (i / 7) * 6.2832; return [Math.cos(a) * R, c + Math.sin(a) * R * 0.92]; });
+        for (let i = 0; i < 7; i++) { const a = ring[i], b = ring[(i + 1) % 7], nx = (a[0] + b[0]) / 2, ny = (a[1] + b[1]) / 2 - c, e = Math.hypot(nx, ny) || 1; if (ny < -R * 0.5) continue; if (along) Q([[a[0], a[1], -L2], [b[0], b[1], -L2], [b[0], b[1], L2], [a[0], a[1], L2]], [nx / e, ny / e, 0], [0, 0, 1], 31, m.seed + i * 0.13); else Q([[-L2, a[1], a[0]], [-L2, b[1], b[0]], [L2, b[1], b[0]], [L2, a[1], a[0]]], [0, ny / e, nx / e], [1, 0, 0], 31, m.seed + i * 0.13); }
+        for (const s of [-1, 1]) Q(ring.map((q) => (along ? [q[0], q[1], s * L2] : [s * L2, q[1], q[0]])), along ? [0, 0, s] : [s, 0, 0], along ? [1, 0, 0] : [0, 0, 1], 31, 0.9); if (along) bx(-0.05, 0.05, c, h + 0.32, l * 0.6, l * 0.6 + 0.1, 0.2); else bx(w * 0.6, w * 0.6 + 0.1, c, h + 0.32, -0.05, 0.05, 0.2);
+      } else if (k === "raft") {
+        for (let i = 0; i < 4; i++) { const a = -w + i * (w / 2) + 0.02, e = (hash(i, m.ph) - 0.5) * 0.4; bx(a, a + w / 2 - 0.05, h - 0.18, h - (i & 1) * 0.02, -l + Math.max(0, e), l + Math.min(0, e), m.seed + i * 0.21); } bx(-w + 0.05, w - 0.05, h - 0.02, h + 0.05, -l * 0.62, -l * 0.62 + 0.16, 0.33); bx(-w + 0.05, w - 0.05, h - 0.02, h + 0.05, l * 0.5, l * 0.5 + 0.16, 0.71); if (m.lantern) { bx(w - 0.24, w - 0.18, h, h + 0.8, -l + 0.12, -l + 0.18, 0.3, 5); bx(w - 0.31, w - 0.11, h + 0.5, h + 0.74, -l + 0.05, -l + 0.25, 0.3, 7); }
+      } else if (k === "coffin") {
+        const o = [[-0.26, -l], [0.26, -l], [w, -l * 0.35], [0.28, l], [-0.28, l], [-w, -l * 0.35]]; Q(o.map((q) => [q[0], h, q[1]]), [0, 1, 0], [0, 0, 1]); o.forEach((a, i) => { const b = o[(i + 1) % 6], e = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / e, uz = (b[1] - a[1]) / e; Q([[a[0], -0.25, a[1]], [b[0], -0.25, b[1]], [b[0], h, b[1]], [a[0], h, a[1]]], [uz, 0, -ux], [ux, 0, uz], 31, 0.4); }); bx(-0.04, 0.04, h, h + 0.03, -l * 0.7, l * 0.6, 0.9, 6); bx(-0.2, 0.2, h, h + 0.03, -l * 0.4, -l * 0.4 + 0.08, 0.9, 6);
+      } else if (k === "barrel") { const V = Array.from({ length: 8 }, (_, i) => [Math.cos(i * 0.7854) * w, Math.sin(i * 0.7854) * w]); V.forEach((a, i) => { const b = V[(i + 1) % 8], n = norm([a[0] + b[0], 0, a[1] + b[1]]); Q([[a[0], -0.25, a[1]], [b[0], -0.25, b[1]], [b[0] * 0.92, h, b[1] * 0.92], [a[0] * 0.92, h, a[1] * 0.92]], n, [-n[2], 0, n[0]], 31, m.seed + i * 0.1); }); Q(V.map((a) => [a[0] * 0.92, h, a[1] * 0.92]), [0, 1, 0], [1, 0, 0], 31, 0.5); }
+      else bx(-w, w, -0.2, h, -l, l, m.seed, 31);
+    }
+  }
+
+  // =====================================================================
+  //  THE BUSTS. While nobody is looking they turn to follow him. Look at one
+  //  and it is stone again, wherever it had got to. Some of them talk.
+  // =====================================================================
+  let bustT = 9;
+  function stepBusts(dt) {
+    bustT -= dt; let near = null, nd = 13;
+    for (const b of busts) {
+      const dx = P.x - b.x, dz = P.z - b.z, d = Math.hypot(dx, dz); if (d > 24 || Math.abs(P.y - b.y) > 5) { b.seen = false; continue; }
+      const v = view([b.x, b.y + 0.35, b.z]); b.seen = v[2] > 0.1 && v[2] < 21 && Math.abs(v[0]) < v[2] * (CX / cam.foc) * 1.12 + 0.35 && Math.abs(v[1]) < v[2] * (CY / cam.foc) * 1.15 + 0.4 && seeThrough(cam.x, cam.y, cam.z, b.x + Math.sin(b.base) * 0.3, b.y + 0.4, b.z + Math.cos(b.base) * 0.3); b.gl = Math.max(0, b.gl - dt);
+      if (!b.seen && !P.dead) { const want = clamp(wrapPi(Math.atan2(dx, dz) - b.base), -1.45, 1.45), o = b.a, up = clamp(Math.atan2(P.y - b.y, Math.max(0.8, d)), -0.7, 0.4); b.a += clamp(want - b.a, -dt * 1.7, dt * 1.7); b.tilt += clamp(up - b.tilt, -dt, dt); b.lean = (b.lean || 0) + (clamp((6 - d) / 6, 0, 1) - (b.lean || 0)) * Math.min(1, dt * 1.5); b.moved = (b.moved || 0) + Math.abs(b.a - o); if (b.moved > 0.9 && d < 9) { b.moved = 0; Snd.fx("grind", clamp(0.9 - d / 10, 0.1, 0.6), pan(b)); } }
+      if (d < nd) { nd = d; near = b; }
+    }
+    if (bustT < 0) { if (near && !G.msg && RID.state !== "talk") { bustT = rnd(13, 30); near.gl = 2.6; Snd.stone(Math.random() < 0.62 ? "whisper" : "mumble", clamp(1.15 - nd / 14, 0.25, 1), pan(near), near.n); } else bustT = 4; }
+  }
+  const STONE = { a: ramp(["#08090b", "#111316", "#1c1f23", "#2a2d31", "#3c3f43", "#54575a", "#737574", "#9c9c96"]), b: ramp(["#0a0705", "#17100b", "#281c12", "#402c1a", "#624224", "#8e6132", "#bd8a4c", "#e6bf80"]) };
+  function drawBust(b) {
+    const dep = visible([b.x, b.y + 0.3, b.z], 0.5); if (dep < 0 || dep > 22) return; const k = b.n % 3, yH = b.base + b.a, ln = (b.lean || 0) * 0.1, X = [b.x + Math.sin(yH) * ln, b.y, b.z + Math.cos(yH) * ln], B = xform(X, b.base + b.a * 0.3), H = xform([X[0], b.y + 0.3, X[2]], yH), ct = Math.cos(b.tilt), st = Math.sin(b.tilt), tip = (p) => [p[0], p[1] * ct + p[2] * st, p[2] * ct - p[1] * st], hw = (p) => H.wp(tip(p)), hd = (p) => H.wd(tip(p));
+    lightFor([b.x, b.y, b.z], 2.2); LT.keyAmt = 0.42; LT.rim = 0.5; LT.amb = 0.1; setRamp(STONE.a, STONE.b, dep);
+    loft([c1([[0, 0, 0, 0.12, 0.11], [0, 0.05, 0, 0.13, 0.12], [0, 0.07, 0, 0.07, 0.07], [0, 0.11, 0, 0.08, 0.07], [0, 0.15, 0.01, 0.24, 0.13], [0, 0.23, 0, 0.25, 0.12], [0, 0.29, -0.01, 0.15, 0.1], [0, 0.31, -0.01, 0.075, 0.075], [0, 0.36, 0, 0.07, 0.07]])], B.wp, B.wd, true, () => 8, 1);
+    const head = [c1([[0, 0.02, 0, 0.065, 0.07], [0, 0.055, 0.035, 0.075, 0.085], [0, 0.12, 0.02, 0.1, 0.115], [0, 0.2, 0, 0.112, 0.128], [0, 0.27, -0.01, 0.1, 0.118], [0, 0.325, -0.015, 0.055, 0.065], [0, 0.335, -0.015, 0.01, 0.01]]), c1([[0, 0.205, 0.115, 0.02, 0.02], [0, 0.16, 0.14, 0.022, 0.03], [0, 0.135, 0.145, 0.03, 0.022], [0, 0.125, 0.125, 0.01, 0.01]]), c1([[-0.085, 0.215, 0.1, 0.012, 0.014], [0, 0.222, 0.128, 0.02, 0.018], [0.085, 0.215, 0.1, 0.012, 0.014]], [0, 1, 0]), c1([[-0.03, 0.092, 0.125, 0.008, 0.008], [0, 0.09, 0.133, 0.014, 0.01], [0.03, 0.092, 0.125, 0.008, 0.008]], [0, 1, 0])];
+    if (k === 0) head.push(c1([[0, 0.075, 0.085, 0.07, 0.05], [0, 0, 0.1, 0.075, 0.05], [0, -0.09, 0.1, 0.04, 0.03], [0, -0.13, 0.095, 0.008, 0.008]])); else if (k === 1) head.push(c1([[0, -0.06, -0.05, 0.17, 0.1], [0, 0.08, -0.055, 0.145, 0.115], [0, 0.24, -0.05, 0.14, 0.13], [0, 0.37, -0.04, 0.09, 0.1], [0, 0.43, -0.07, 0.01, 0.01]])); else for (let i = 0; i < 5; i++) { const a = (i / 4 - 0.5) * 2.6; head.push(c1([[Math.sin(a) * 0.1, 0.275, Math.cos(a) * 0.1 - 0.01, 0.028, 0.02], [Math.sin(a) * 0.12, 0.33, Math.cos(a) * 0.11 - 0.015, 0.004, 0.004]])); }
+    loft(head, hw, hd, true, () => 7, 1); for (const s of [-1, 1]) { const p = hw([s * 0.043, 0.19, 0.119]), n = hd([s * 0.2, 0, 1]); if (n[0] * (cam.x - p[0]) + n[2] * (cam.z - p[2]) > 0.05) { dot2(p, UI.ink, 0.036, 1.03); if (b.gl > 0) dot2(p, b.gl > 0.4 ? pk("#8fa6b4") : pk("#33414c"), 0.012, 1.04); } }
   }
   function vignette(k = 1) {
     for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) {
@@ -2331,14 +2490,14 @@
   function bar(l, r) { rect(0, BARY, W, 16, UI.bar); rect(0, BARY, W, 1, UI.line); text(l, 6, BARY + 5, 1, UI.moon); text(r, W - 6, BARY + 5, 1, UI.bone, "right"); }
   function centred(str, y, col) { const words = str.split(" "); let l = "", o = []; for (const w of words) { if ((l + " " + w).length > 50) { o.push(l); l = w; } else l = l ? l + " " + w : w; } o.push(l); o.forEach((q, i) => text(q, CX, y + i * 10, 1, col, "center")); }
   function renderPlay() {
-    buildStreet(P.x, P.z); drawSky(); shadeStreet([P.x, P.y, P.z]); eyesSeen.length = 0; const deep = LV === 1, here = (o, r = 40) => (deep ? o.y < -12 : o.y > -12) && Math.abs(o.x - cam.x) < r && Math.abs(o.z - cam.z) < r && (deep || (o.y < -3) === (cam.y < -2.4)) || Math.hypot(o.x - cam.x, o.z - cam.z) < 9;
+    buildStreet(P.x, P.z); drawSky(); shadeStreet([P.x, P.y, P.z]); eyesSeen.length = 0; const deep = LV === 1 && cam.y < -5.5, here = (o, r = 40) => (deep ? o.y < -12 : o.y > -12) && Math.abs(o.x - cam.x) < r && Math.abs(o.z - cam.z) < r && (deep || (o.y < -3) === (LV === 0 && cam.y < -2.4)) || Math.hypot(o.x - cam.x, o.z - cam.z) < 9;
     for (const f of fish) if (here(f, 26)) drawFish(f); for (const r of rats) if (here(r, 24)) drawRat(r); if (!deep) for (const g of grates) if (here(g, 24)) drawHand(g); if (!deep) { for (const f of folk) if (here(f, 34)) drawFolk(f); for (const c of crows) if (here(c)) drawCrow(c); for (const k of catchers) if (here(k, 46)) drawCatcher(k); drawSkull(); } for (const c of checks) if (here(c, 26)) drawSoul(c);
     if (!deep) for (const s of strays) if (here(s, 24)) drawFriend(s); if (!deep) for (const g of ghosts) if (here(g, 34)) drawGhost(g);
     if (P.dead <= 0.5 && C.d > 0.62) {
       const D = DESIGNS[G.cat], sh = mixn(BODY.nose - LOOK[G.cat].nose, 0, clamp(P.sit + P.eat, 0, 1)), pos = [P.x + Math.sin(P.a) * sh, P.y, P.z + Math.cos(P.a) * sh];
       lightFor([P.x, P.y, P.z]); LT.rim = 1.05; LT.amb = 0.08 + flash * 0.2; drawCat(D, catState(), pos, P.a);
     }
-    if (deep) { drawRiddler(); drawFlames(); }
+    if (LV === 1) { if (deep) { drawRiddler(); drawShelfSkulls(); for (const b of busts) if (Math.abs(b.x - cam.x) < 24 && Math.abs(b.z - cam.z) < 24 && Math.abs(b.y - cam.y) < 6) drawBust(b); } drawFlames(); } else if (doorOpen() && cam.x < 60 && cam.x > 15) drawFlames();
     halos(); if (deep) riddlerGlow(); eyeGlow(1); drawParts(); drawGuides(); drawWind(); vignette(1 + 0.5 * P.seen + P.hidK * 0.45 + (G.zone === "dark" || G.zone === "sewer" || G.zone === "cata" ? 0.35 : 0));
     if (P.tiredK > 0.05) vignette(P.tiredK * (0.5 + 0.35 * Math.sin(time * 9.5))); if (G.dev) drawDev();
     // The screen stays empty unless something has changed
@@ -2456,17 +2615,16 @@
     if (G.msg && !(G.mode === "play" && G.eat && G.eat.t < 6)) { G.msg.d -= dt; if (G.msg.d <= 0) G.msg = null; }
     for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vy -= p.g * dt; p.life -= dt; if (p.life <= 0) parts.splice(i, 1); }
     if (G.mode === "select" || G.mode === "leap") { G.wz += (1 - G.wz) * dt; Snd.fear(0); stepSelect(dt); return; }
-    if (G.mode === "load") { stepLoad(dt); return; }
     nextFlash -= dt; if (nextFlash < 0) { nextFlash = 50 + Math.random() * 60; G.fl = P.y < -2 || LV === 1 ? 0 : 1; Snd.fx("thunder"); } G.fl = Math.max(0, (G.fl || 0) - dt * 0.9); flash = G.fl > 0.85 ? (1 - G.fl) / 0.15 * 0.8 : G.fl * 0.94;   // one slow swell of lightning, never a strobe
     if (G.mode === "play") {
       G.clock += dt; if (G.title && (G.title.t += dt) > 7) G.title = null; readInput(); G.y0 = P.y;
-      if (P.dead > 0) { P.dead -= dt; if (P.dead <= 0) { if (G.lives <= 0) over(); else respawn(); } } else { const n = Math.ceil(dt / 0.0167); for (let i = 0; i < n; i++) stepPlayer(dt / n); }
+      if (P.dead > 0) { P.dead -= dt; if (P.dead <= 0) { if (G.lives <= 0) over(); else respawn(); } } else { const n = Math.ceil(dt / 0.0167); for (let i = 0; i < n; i++) { if (LV === 1) stepRiver(dt / n); stepPlayer(dt / n); } }
       if (G.mode === "play") stepWorld(dt); animate(dt); stepCam(dt);
       let fear = 0; for (const f of folk) if (f.mad > 0) fear = Math.max(fear, 0.7); for (const k of catchers) { const d = Math.hypot(k.x - P.x, k.z - P.z); if (Math.abs(k.y - P.y) < 5) fear = Math.max(fear, k.mode === "chase" || k.mode === "wind" ? 1 : clamp(1 - d / 15, 0, 1) * 0.6 + k.see * 0.3); } Snd.fear(fear);
       G.auto = (G.auto || 22) - dt; if (G.auto < 0) { G.auto = 24 + Math.random() * 34; glitchNow(); }
     } else if (G.mode === "over") { Snd.fear(0); stepCam(dt); }
   }
-  function render() { if (G.mode === "load" && G.load.dark) { renderLoad(); ctx.putImageData(img, 0, 0); return; } if (G.mode === "select" || G.mode === "leap") { if (G.mode === "select") warmCity(); renderSelect(); } else renderPlay(); if (G.mode === "leap") fadeBy(clamp((G.t - 0.85) / 0.3, 0, 1)); else fadeBy(G.fade); overlay(); ctx.putImageData(img, 0, 0); }
+  function render() { if (G.mode === "select" || G.mode === "leap") { if (G.mode === "select") warmCity(); renderSelect(); } else renderPlay(); if (G.mode === "leap") fadeBy(clamp((G.t - 0.85) / 0.3, 0, 1)); else fadeBy(G.fade); overlay(); ctx.putImageData(img, 0, 0); }
   // ---- The clock. The screen refreshes at an even beat but reports it unevenly; small errors are rounded to the beat and carried over,
   // so one drawn frame is always one equal step of movement. Detail follows the time the work really takes, not the time spent waiting.
   let last = performance.now(), auto = true, work = 8, beat = 1 / 60, carry = 0; const beats = new Float64Array(24); let bn = 0;
@@ -2477,5 +2635,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { RID, COURT, INLET, CATA, CF, KS, torches, askRiddler, startLoad, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; startLoad(1, { x: 18.4, y: -0.5, z: 49, a: -Math.PI / 2 }); for (let i = 0; i < 4000 && G.mode === "load"; i++) tick(1 / 30); }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
