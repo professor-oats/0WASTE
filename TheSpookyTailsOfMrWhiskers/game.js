@@ -177,12 +177,22 @@
     return headFn(P);
   }
   function headFn(P) { const { o, R, U, F, s } = P; P.hd = (x, y, z) => [o[0] + (R[0] * x + U[0] * y + F[0] * z) * s, o[1] + (R[1] * x + U[1] * y + F[1] * z) * s, o[2] + (R[2] * x + U[2] * y + F[2] * z) * s]; return P; }
+  // Each foot's place in the stride, as [walk, trot, gallop]: fore right, fore left, hind right, hind left. A foot lands when its
+  // cycle comes round to 0. The drawing (below) and the footfall sounds (p4) both read this, so what is heard is what is seen
+  const GAIT = [[0.25, 0.5, 0.42], [0.75, 1, 0.54], [0, 0, 0], [0.5, 0.5, 0.1]];
+  // How high the drawing holds paw f off the ground (metres), from the same numbers as the legs below: the footfall sounds (p4) listen to this
+  function pawY(L, f, ph, run, amp, air, vy, tuck) {
+    const R1 = clamp(run * 2, 0, 1), gk = clamp(run * 2 - 1, 0, 1), g = GAIT[f], o = mixn(mixn(g[0], g[1], R1), g[2], gk), u = (((ph / (Math.PI * 2) + o) % 1) + 1) % 1, st1 = 0.64 - run * 0.22;
+    const y = u < st1 ? 0 : Math.sin(Math.pow((u - st1) / (1 - st1), 0.8) * Math.PI) * L * (f < 2 ? 0.3 : 0.24) * (0.75 + run * 0.6) * amp, up = clamp(vy * 0.5 + 0.5, 0, 1);
+    return (f < 2 ? mixn(y, mixn(0.02, L * 0.5, up), air) : mixn(y, mixn(L * 0.3, -0.02, up), air)) + (tuck ? tuck * L * (f < 2 ? 0.45 : 0.5) : 0);
+  }
+  const PANT_RATE = 9.5;                                           // a winded cat's breaths, radians a second: the chest (below) and the panting (p3, p4)
   const ST0 = { sprint: 0, tired: 0, eat: 0, wig: 0, bend: 0, tl: 0, tv: 0, loaf: 0, tuck: 0, amp: 0, run: 0, air: 0, vy: 0, crouch: 0, stretch: 0, rope: 0, paw: 0 };
   function rawPose(D, st0, sit) {
     const st = Object.assign({}, ST0, st0);
     const ch = [], L = D.leg, t = st.t, ph = st.phase;
     const add = (name, nodes, flow, ref = [1, 0, 0]) => ch.push({ name, nodes, flow, ref });
-    const gk = clamp(st.run * 2 - 1, 0, 1), breathe = 1 + Math.sin(t * (st.tired > 0.1 ? 9.5 : 1.9)) * (0.018 + st.tired * 0.055), h = D.hip, c = D.chest * breathe;
+    const gk = clamp(st.run * 2 - 1, 0, 1), breathe = 1 + Math.sin(t * (st.tired > 0.1 ? PANT_RATE : 1.9)) * (0.018 + st.tired * 0.055), h = D.hip, c = D.chest * breathe;
     let hip, sh, head;
     if (sit) {
       hip = [0, h * 0.95, -D.len * (0.36 + st.loaf * 0.16)]; sh = [0, mixn(L * 1.02 + c * 0.75, c * 1.05, st.loaf), D.len * (0.1 + st.loaf * 0.22)];
@@ -217,7 +227,7 @@
         // four-beat walk -> diagonal trot -> bounding gallop; feet land softly and the wrist folds as it lifts
         const R1 = clamp(st.run * 2, 0, 1), of3 = (w, tr, g) => mixn(mixn(w, tr, R1), g, gk);
         const gait = (o, lift) => { const u = (((ph / (Math.PI * 2) + o) % 1) + 1) % 1, S = L * (0.8 + st.run * 0.9 + st.sprint * 0.75) * st.amp, st1 = 0.64 - st.run * 0.22; if (u < st1) return [S * (0.5 - u / st1), 0, 0]; const q = (u - st1) / (1 - st1), e = q * q * (3 - 2 * q); return [S * (e - 0.5), Math.sin(Math.pow(q, 0.8) * Math.PI) * L * lift * (0.75 + st.run * 0.6) * st.amp, Math.sin(Math.min(1, q * 1.25) * Math.PI) * st.amp]; };
-        const g1 = gait(of3(sd > 0 ? 0.25 : 0.75, sd > 0 ? 0.5 : 1, sd > 0 ? 0.42 : 0.54), 0.3), g2 = gait(of3(sd > 0 ? 0 : 0.5, sd > 0 ? 0 : 0.5, sd > 0 ? 0 : 0.1), 0.24);
+        const gf = GAIT[sd > 0 ? 0 : 1], gh = GAIT[sd > 0 ? 2 : 3], g1 = gait(of3(gf[0], gf[1], gf[2]), 0.3), g2 = gait(of3(gh[0], gh[1], gh[2]), 0.24);
         foldF = g1[2] * (1 - st.air); foldH = g2[2] * (1 - st.air);
         const up = clamp(st.vy * 0.5 + 0.5, 0, 1), A = st.air;
         ff = [fx * 0.85, mixn(g1[1], mixn(0.02, L * 0.5, up), A), sh[2] + mixn(g1[0], L * mixn(0.5, 0.95, up), A) + st.stretch * L * 0.95 + (sd > 0 ? 0.03 : -0.02) * A];
@@ -1479,6 +1489,32 @@
           for (let i = 0; i < N; i++) { const x = rnd() * 2 - 1; let y = 0; for (const s of S) { if (!s[3]) continue; if (!(i & 15)) s[5] = 2 * Math.sin((Math.PI * Math.min(sr * 0.16, f * s[2] * Math.pow(2, s[4]() * p.wander * 1.1))) / sr); else s[4](); const q = 1 / p.narrow; s[0] += s[5] * s[1]; s[1] += s[5] * (x - s[0] - q * s[1]); y += s[1] * s[3] * Math.sqrt(q); } o[i] = lp(y) * swell(i, n, at, rl) * (1 - p.gust * (0.5 + 0.5 * g())); }
           return level(o, 0.22 * (0.2 + vel * 0.8));
         } },
+      // ---- Old London's own voices, the same sums as its live music (p3): one plain wave with the city's envelope, and its bells
+      chip: { name: "Old London voice", hint: "The city's sound: one plain wave (sine, triangle, square, a thin pulse or a saw), swelling in and dying away the way the streets' music does. Layers play it slightly out of tune.", range: [12, 100], def: 62,
+        p: { wave: P("Wave: sine, triangle, square, pulse, saw", 0, 4, 1, 1), attack: P("Swell in (s)", 0.003, 4, 0.006), pluck: P("Struck, no hold", 0, 1, 0, 1), vib: P("Vibrato", 0, 0.03, 0), vibRate: P("Vibrato speed (Hz)", 1, 8, 5.4), layers: P("Layers", 1, 3, 1, 1), det: P("Out of tune (cents)", 0, 30, 9), slide: P("Falls to (part of the pitch)", 0.2, 1, 1) },
+        play(sr, f, dur, vel, p, rnd) {
+          const N = Math.floor((dur + 0.03) * sr), o = new Float32Array(N), a = Math.max(0.003, p.attack), hold = p.pluck ? a : Math.max(a, dur * 0.65), L = Math.round(p.layers), w = Math.round(p.wave), rel = Math.max(0.01, dur - hold);
+          for (let l = 0; l < L; l++) {
+            const c = L === 1 ? 0 : l === 0 ? -p.det : l === 1 ? p.det * 0.9 : p.det * 0.3, f0 = f * Math.pow(2, c / 1200); let ph = rnd();
+            for (let i = 0; i < N; i++) {
+              const t = i / sr, fi = f0 * (p.slide < 1 ? Math.pow(p.slide, Math.min(1, t / dur)) : 1) * (1 + (t > 0.08 ? p.vib * Math.sin(PI2 * p.vibRate * t) : 0)); ph += fi / sr; ph -= Math.floor(ph);
+              const x = w === 0 ? Math.sin(PI2 * ph) : w === 1 ? 1 - 4 * Math.abs(ph - 0.5) : w === 2 ? (ph < 0.5 ? 1 : -1) : w === 3 ? (ph < 0.25 ? 1 : -0.3333) : 2 * ph - 1;
+              const g = t < a ? 0.0001 * Math.pow(10000, t / a) : t < hold ? 1 : t < dur ? Math.pow(0.0001, (t - hold) / rel) : 0;
+              o[i] += (x * g) / L;
+            }
+          }
+          return level(o, 0.7 * (0.2 + vel * 0.8), true);
+        } },
+      bell: { name: "Old London bells", hint: "The broken music box on the street corners (three sine partials, struck), or the church bell of St Mew's (six partials, the lowest a hum an octave down).", range: [36, 100], def: 74,
+        p: { kind: P("Music box (0) or church bell (1)", 0, 1, 0, 1), ring: P("Ring (times)", 0.2, 3, 1), sour: P("Out of tune (cents)", 0, 40, 0) },
+        play(sr, f, dur, vel, p, rnd) {
+          const toll = Math.round(p.kind) === 1, parts = toll ? [[0.5, 1, 4.5], [1, 0.7, 3.4], [1.19, 0.5, 2.6], [1.5, 0.35, 2], [2.02, 0.3, 1.5], [2.74, 0.15, 1]] : [[1, 1, 2.2], [2.76, 0.3, 1.1], [5.4, 0.14, 0.44]], N = Math.floor((4.6 * p.ring + 0.05) * sr), o = new Float32Array(N);
+          for (const [q, amp, d] of parts) {
+            const fr = f * q * Math.pow(2, ((rnd() * 2 - 1) * p.sour) / 1200), D = d * p.ring; if (fr > sr * 0.45) continue; let ph = rnd();
+            for (let i = 0; i < N; i++) { const t = i / sr; if (t > D) break; ph += fr / sr; const e = t < 0.006 ? t / 0.006 : Math.pow(0.0001, (t - 0.006) / (D - 0.006)); o[i] += Math.sin(PI2 * ph) * amp * e; }
+          }
+          return level(o, 0.7 * (0.2 + vel * 0.8), true);
+        } },
     };
     // every note leaves at a known loudness, whatever the model did: average level for held sounds, peak for struck ones
     function level(o, to, peak) { let m = 0, e = 0; const N = o.length; for (let i = 0; i < N; i++) { const a = o[i]; if (a > m) m = a; else if (-a > m) m = -a; else if (a !== a) o[i] = 0; } if (m < 1e-9) return o; let g = to / m; if (!peak) { let c = 0; const q = m * m * 0.0025; for (let i = 0; i < N; i++) { const a = o[i] * o[i]; if (a > q) { e += a; c++; } } g = Math.min((to * 0.5) / Math.sqrt(e / c), (to * 2.4) / m); } for (let i = 0; i < N; i++) o[i] *= g; if (o.right) for (let i = 0; i < N; i++) o.right[i] *= g; return o; }
@@ -1565,7 +1601,37 @@
         { name: "Something heavy", inst: "skin", gain: 3, pan: 0.1, send: 1, human: 0.4, p: { decay: 1.6, drop: 0.4, soft: 0.95, slack: 0.4, room: 0.6, double: 0 }, notes: [[16, 23, 1, 0.6], [47, 21, 1, 0.7]] },
         { name: "Loose stones", inst: "grains", gain: -3, pan: 0.6, send: 1, human: 0.5, p: { rate: 7, matter: 0.62, ring: 0.04, size: 0.6, scrape: 0.1, fade: 0.9, attack: 0.001 }, notes: [[29, 66, 1.6, 0.5], [60, 62, 1, 0.4]] },
       ] };
-    return { cata: catacombs, court: breathes };
+    // ---------- Two new themes for the tunnels, both made of Old London: its chords (Dm Bb Gm A | Dm C Bb A), its drone and saw choir,
+    //  its music box, its church bell, its hero's theme and the little fear tune. Slowed down, heard through the earth, and echoing
+    const CH = [[50, 57, 62, 65], [46, 53, 62, 65], [43, 50, 58, 62], [45, 52, 61, 64], [50, 57, 62, 65], [48, 55, 60, 64], [46, 53, 58, 62], [45, 52, 57, 61]];
+    const CAPRESE = [[0, 81, 2], [2, 81, 1], [3, 79, 1], [4, 77, 2], [6, 74, 2], [8, 77, 2], [10, 79, 2], [12, 81, 4], [16, 82, 2], [18, 81, 2], [20, 79, 2], [22, 77, 2], [24, 79, 4], [28, 74, 4], [32, 82, 2], [34, 79, 1], [35, 77, 1], [36, 74, 2], [40, 79, 2], [44, 82, 4], [48, 81, 2], [50, 79, 2], [52, 77, 2], [54, 76, 2], [56, 73, 4], [60, 76, 2], [62, 69, 2]], THEME = [[0, 74, 4], [4, 77, 2], [6, 81, 6], [12, 80, 2], [14, 79, 2], [16, 77, 4], [20, 74, 2], [22, 82, 6], [28, 81, 2], [30, 79, 2], [32, 79, 4], [36, 82, 2], [38, 86, 4], [42, 85, 2], [44, 82, 2], [46, 79, 2], [48, 81, 8], [56, 76, 2], [58, 79, 2], [60, 81, 2], [62, 85, 2], [64, 86, 6], [70, 85, 2], [72, 86, 2], [74, 88, 2], [76, 89, 4], [80, 88, 6], [86, 84, 2], [88, 79, 4], [92, 84, 4], [96, 82, 4], [100, 81, 2], [102, 79, 2], [104, 77, 4], [108, 74, 4], [112, 76, 4], [116, 79, 2], [118, 81, 2], [120, 85, 8]], PUMPKIN = [38, 45, 38, 45, 41, 45, 38, 44];
+    const V = (wave, o) => Object.assign({ wave, attack: 0.006, pluck: 0, vib: 0, vibRate: 5.4, layers: 1, det: 9, slide: 1 }, o);
+    // A. "The city above, remembered": one chord every two bars, the music box losing notes, the church bell through the earth
+    const keepA = (i, k) => ((i * 7 + k * 3) % 5) !== 0 && ((i * 3 + k) % 7) !== 2;           // which notes the broken box still plays
+    const boxA = []; for (const [k, start, down] of [[0, 8, 12], [1, 40, 24]]) for (const [i, m, l] of CAPRESE) if (i < 48 && keepA(i, k)) boxA.push([start + i * 0.5, m - down, l * 0.5 + 0.6, 0.5 + ((i * 13) % 5) * 0.06]);
+    const themeA = { id: "cataA", name: "The city above, remembered", group: "Music", bpm: 52, beats: 4, bars: 16, loop: true, seed: 311, about: "Old London's drone and saw choir, one chord every two bars; the broken music box plays what it still remembers of the Caprese tune; St Mew's bell through the earth; the fear tune creeps in at the end.",
+      rack: { lowcut: 26, highcut: 3000, tilt: -3, wow: 0.25, echo: 0.36, echoTime: 0.865, echoBack: 0.55, echoDark: 0.75, echoBlur: 0.6, reverb: 0.6, room: 2.2, tail: 7, pre: 0.05, damp: 0.72, harsh: 0.12, age: 0.25, width: 1.3, gain: -6 },
+      tracks: [
+        { name: "Drone", inst: "chip", gain: -2, pan: 0, send: 0.4, human: 0, p: V(1, { attack: 1.6 }), notes: CH.map((c, k) => [k * 8, c[0] - 12, 8.6, 0.7]) },
+        { name: "Below the drone", inst: "chip", gain: -6, pan: 0, send: 0.3, human: 0, p: V(0, { attack: 2 }), notes: CH.map((c, k) => [k * 8, c[0] - 24, 8.8, 0.7]) },
+        { name: "Saw choir", inst: "chip", gain: -19, pan: 0.15, send: 0.9, human: 0.1, p: V(4, { attack: 2.6, layers: 2, det: 9 }), notes: CH.flatMap((c, k) => c.slice(1).map((n) => [k * 8 + 0.2, n - 12, 8.2, 0.5])) },
+        { name: "Broken music box", inst: "bell", gain: -7, pan: -0.3, send: 0.9, human: 0.35, p: { kind: 0, ring: 1.6, sour: 18 }, notes: boxA },
+        { name: "St Mew's, through the earth", inst: "bell", gain: -5, pan: 0.25, send: 1, human: 0, p: { kind: 1, ring: 1.4, sour: 6 }, notes: [[0, 50, 4, 0.6], [32, 50, 4, 0.45]] },
+        { name: "The fear tune", inst: "chip", gain: -12, pan: -0.1, send: 0.7, human: 0.2, p: V(1, { attack: 0.04 }), notes: Array.from({ length: 14 }, (_, k) => [50 + k, PUMPKIN[k % 8] - 12, 0.75, 0.3 + k * 0.03]) },
+      ] };
+    // B. "The hero's theme, hollowed out": the Whiskers theme from the rooftops, one note a beat, two octaves of ghost under it
+    const themeB = { id: "cataB", name: "The hero's theme, hollowed out", group: "Music", bpm: 46, beats: 4, bars: 16, loop: true, seed: 523, about: "The Whiskers theme from the rooftops, slow, an octave down, with a triangle ghost under it; a thin pulse chord; a heart beating far off; bells answering from somewhere above.",
+      rack: { lowcut: 24, highcut: 3600, tilt: -2, wow: 0.2, skull: 0.15, echo: 0.4, echoTime: 1.304, echoBack: 0.6, echoDark: 0.7, echoBlur: 0.7, reverb: 0.65, room: 2.6, tail: 9, pre: 0.06, damp: 0.7, harsh: 0.15, age: 0.2, width: 1.5, gain: -6 },
+      tracks: [
+        { name: "Hollow chord", inst: "chip", gain: -18, pan: 0, send: 0.8, human: 0, p: V(3, { attack: 3, layers: 2, det: 14 }), notes: CH.flatMap((c, k) => [c[1], c[2]].map((n) => [k * 8, n - 12, 8.2, 0.5])) },
+        { name: "Below", inst: "chip", gain: -11, pan: 0, send: 0.3, human: 0, p: V(0, { attack: 2 }), notes: CH.map((c, k) => [k * 8, c[0] - 24, 8.6, 0.7]) },
+        { name: "The hero's theme", inst: "chip", gain: -7, pan: -0.15, send: 0.8, human: 0.15, p: V(0, { attack: 0.12, vib: 0.012 }), notes: THEME.filter(([i]) => i < 64).map(([i, m, l]) => [i, m - 12, l * 0.95, 0.6]) },
+        { name: "Its ghost", inst: "chip", gain: -14, pan: 0.2, send: 0.9, human: 0.15, p: V(1, { attack: 0.2 }), notes: THEME.filter(([i]) => i < 64).map(([i, m, l]) => [i + 0.12, m - 24, l * 0.9, 0.5]) },
+        { name: "A heart, far off", inst: "chip", gain: -10, pan: 0, send: 0.6, human: 0.05, p: V(0, { pluck: 1, slide: 0.27 }), notes: CH.flatMap((c, k) => [[k * 8, 50, 0.35, 0.7], [k * 8 + 0.55, 50, 0.3, 0.5]]) },
+        { name: "Bells from above", inst: "bell", gain: -2, pan: 0.35, send: 1, human: 0.3, p: { kind: 0, ring: 2, sour: 10 }, notes: [[14, CH[1][3] + 12, 2, 0.5], [30, CH[3][3] + 12, 2, 0.45], [46, CH[5][3] + 12, 2, 0.5], [61, CH[7][3] + 12, 2, 0.4]] },
+      ] };
+    // The tunnels play both themes, blended by where he is (p3, MIXMAP). The old tunnels piece and the chamber piece are kept for later
+    return { cataA: themeA, cataB: themeB, court: breathes, cataOld: catacombs };
   }
 
   // =====================================================================
@@ -1708,17 +1774,38 @@
     // ---------- Below. The deep music arrives from its own thread; until then a plain drone holds the place
     // The Riddler's own piece ("The Chamber Breathes", in p31) is put aside for later. While this is false his room is heard as catacombs, and the piece is not even worked out
     const COURT_MUSIC = false;
-    const deep = { cata: null, court: null, asked: false, src: {}, vol: {} };
+    const deep = { cata: null, court: null, asked: false, src: {}, vol: {}, lp: {}, t0: {} };
     function askDeep() {
       deep.asked = true; try {
         const w = new Worker(URL.createObjectURL(new Blob([`${soundKit}; const K = soundKit(); onmessage = (e) => { for (const [k, p] of e.data) { const r = K.renderNow(p, 22050); postMessage([k, r.l, r.r], [r.l.buffer, r.r.buffer]); } close(); };`], { type: "text/javascript" })));
-        w.onmessage = (e) => { const [k, l, r] = e.data, b = ac.createBuffer(2, l.length, 22050); b.getChannelData(0).set(l); b.getChannelData(1).set(r); deep[k] = b; }; w.postMessage(Object.entries(deepMusic()).filter(([k]) => COURT_MUSIC || k !== "court"));
+        w.onmessage = (e) => { const [k, l, r] = e.data, b = ac.createBuffer(2, l.length, 22050); b.getChannelData(0).set(l); b.getChannelData(1).set(r); deep[k] = b; if (k !== "court") deep.cata = deep.cata || b; };       // deep.cata: the tunnels have music (either theme)
+        w.postMessage(Object.entries(deepMusic()).filter(([k]) => k === "cataA" || k === "cataB" || (COURT_MUSIC && k === "court")));
       } catch (e) { }
     }
+    // Both tunnel themes, one map. Each place leans to one of them: the city remembered near the church stair and the north walks,
+    // the hero's theme hollowed out by the river and in the deep south. Between them, and now and then on their own, the two are
+    // heard together, the fainter one darkened as if it came down the next passage. [x, z, lean to B, reach] in metres
+    const MIXMAP = [[28, 48, 0, 16], [60, 78, 0.05, 14], [95, 71, 0.1, 14], [56, 67, 0.5, 6], [98, 60, 0.4, 7], [44, 96, 0.5, 6], [118, 88, 0.3, 10], [64, 110, 0.4, 13], [85, 116, 0.5, 10], [117, 117, 0.6, 15],
+      [64, 140, 0.7, 12], [49, 137, 0.5, 5], [36, 140, 0.85, 8], [98, 142, 0.75, 11], [100, 150, 0.75, 10], [9, 72, 0.55, 10], [9, 92, 0.9, 8], [15, 130, 1, 28]];
+    let mixB = -1, mixTo = 0;
+    function mixAt(x, z) { let s = 0, w = 0; for (const [ax, az, m, r] of MIXMAP) { const q = Math.exp(-((x - ax) ** 2 + (z - az) ** 2) / (r * r)); s += q * m; w += q; } return w > 1e-9 ? s / w : 0.5; }
+    function drift(t) { return clamp(Math.sin(t * 0.0647 + 1.3) * 0.6 + Math.sin(t * 0.0416 + 4.1) * 0.6 - 0.35, 0, 1); }   // about a quarter of the time, the other theme comes in on its own
+    function beatsOf(k, now) { const b = deep[k]; return ((((now - deep.t0[k]) % b.duration) + b.duration) % b.duration) / b.duration; }   // where in its 64 beats (as 0..1)
+    function startDeep(k, now, at) {
+      const s = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900; f.Q.value = 0.5; s.buffer = deep[k]; s.loop = true; g.gain.value = 0;
+      s.connect(f); f.connect(g); g.connect(styx.vol); const off = at * deep[k].duration; s.start(now + 0.05, off); deep.src[k] = s; deep.vol[k] = g; deep.lp[k] = f; deep.t0[k] = now + 0.05 - off;
+    }
+    function stopDeep(k, now, fade) { const s = deep.src[k], g = deep.vol[k]; g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, fade); s.stop(now + fade * 6); setTimeout(() => g.disconnect(), fade * 6000 + 200); deep.src[k] = null; }
     function deepStep(now) {                                       // who is heard, and how much. The chamber's piece begins at its beginning each time he comes
-      for (const [k, v] of [["cata", 1 - rid], ["court", rid]]) {
-        if (deep[k] && !deep.src[k] && below && v > 0.015) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = deep[k]; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(styx.vol); s.start(now + 0.05); deep.src[k] = s; deep.vol[k] = g; }
-        if (!deep.src[k]) continue; deep.vol[k].gain.setTargetAtTime(v * 0.95, now, 1.1); if (!below || v < 0.004) { deep.gone = deep.gone || {}; deep.gone[k] = (deep.gone[k] || 0) + 1; if (deep.gone[k] > 300) { deep.src[k].stop(); deep.vol[k].disconnect(); deep.src[k] = null; deep.gone[k] = 0; } } else if (deep.gone) deep.gone[k] = 0;
+      mixTo = clamp((mixAt(P.x, P.z) - 0.5) * 1.6 + 0.5, 0, 1); mixTo += (0.5 - mixTo) * drift(time) * 0.75; if (mixB < 0) mixB = mixTo; mixB += (mixTo - mixB) * (1 - Math.exp(-clamp(now - (deep.last || now), 0, 0.5) / 3)); deep.last = now;       // about three seconds behind him; the map leans firmly, only the crypts and the drift bring both
+      const gA = Math.cos(mixB * Math.PI / 2), gB = Math.sin(mixB * Math.PI / 2);
+      for (const [k, v] of [["cataA", gA * (1 - rid)], ["cataB", gB * (1 - rid)], ["court", rid]]) {
+        const o = k === "cataA" ? "cataB" : k === "cataB" ? "cataA" : null, lead = o && deep.src[o] ? o : null;
+        if (deep[k] && !deep.src[k] && below && v > 0.015) startDeep(k, now, lead ? beatsOf(lead, now) : 0);       // a theme that comes in comes in on the same chord as the one playing
+        if (!deep.src[k]) continue;
+        if (lead && v < 0.3 && v <= (k === "cataA" ? gB : gA) * (1 - rid) && below) { const d = Math.abs(beatsOf(k, now) - beatsOf(lead, now)); if (Math.min(d, 1 - d) * 64 > 3) { stopDeep(k, now, 0.8); startDeep(k, now, beatsOf(lead, now)); } }   // the slower one drifts off the chord; while it is faint and far it is put back on it
+        deep.vol[k].gain.setTargetAtTime(v * 0.95, now, 1.1); deep.lp[k].frequency.setTargetAtTime(k === "court" ? 20000 : 600 * Math.pow(30, Math.pow(Math.min(1, v / Math.max(0.05, 1 - rid)), 1.6)), now, 1.1);
+        if (!below || v < 0.004) { deep.gone = deep.gone || {}; deep.gone[k] = (deep.gone[k] || 0) + 1; if (deep.gone[k] > 300) { stopDeep(k, now, 0.3); deep.gone[k] = 0; } } else if (deep.gone) deep.gone[k] = 0;
       }
       const q = deep.cata ? 0.2 * (1 - rid) : 1 - rid * 0.7; styx.dv.gain.setTargetAtTime(0.1 * q, now, 1.5); styx.sg.gain.setTargetAtTime(0.15 * q, now, 1.5);
     }
@@ -1841,8 +1928,14 @@
     }
     const seq = (ns, w, d, v) => { const t0 = ac.currentTime + 0.01; ns.forEach((n, i) => n && tone(sfx, w, 440 * 2 ** ((n - 69) / 12), t0 + i * d, d * 1.5, v, { pluck: true })); };
     function meow(t, k = 1, v = 0.12) { const s = ac.createOscillator(), f1 = ac.createBiquadFilter(), g = ac.createGain(), d = 0.42 + 0.15 / k; s.type = "sawtooth"; s.frequency.setValueAtTime(430 * k, t); s.frequency.linearRampToValueAtTime(690 * k, t + d * 0.35); s.frequency.linearRampToValueAtTime(400 * k, t + d); f1.type = "bandpass"; f1.Q.value = 3; f1.frequency.setValueAtTime(700, t); f1.frequency.linearRampToValueAtTime(1900, t + d * 0.4); f1.frequency.linearRampToValueAtTime(800, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v * 2.2, t + 0.07); g.gain.linearRampToValueAtTime(v * 1.8, t + d * 0.6); g.gain.linearRampToValueAtTime(0.0001, t + d); s.connect(f1); f1.connect(g); g.connect(sfx); s.start(t); s.stop(t + d + 0.02); }
-    function fx(n, o = 1, pn = 0) {
-      if (!ac) return; const t = ac.currentTime + 0.005, main = sfx; let bus = sfx; if (pn || ["howl", "whisper", "bells"].includes(n)) { bus = ac.createGain(); const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); if (p.pan) p.pan.value = pn; bus.connect(p); p.connect(main); } sfx = bus; try { fx1(n, o, t); } finally { sfx = main; }
+    // A steady clock for effects: the card's own clock moves in jumps (in Firefox, ten milliseconds or more), so a run of footfalls
+    // scheduled on it comes out uneven. This one follows the page's clock, held to the card's. Sounds are placed a little ahead
+    // (LOOK), so that with the card's own delay they reach the ear about when the frame that shows them reaches the eye
+    let clk = null, LOOK = 0.025;
+    function clock() { const p = performance.now() / 1000, raw = ac.currentTime - p; if (clk === null || Math.abs(raw - clk) > 0.08) { clk = raw; LOOK = clamp(0.034 - (ac.baseLatency || 0) - (ac.outputLatency || 0), 0.012, 0.025); } else clk += (raw - clk) * 0.02; return p + clk; }
+    function fxAt(n, o, ago) { if (ac) fx(n, o, 0, clock() - ago + LOOK); }       // for a sound that belongs to a moment earlier in this frame
+    function fx(n, o = 1, pn = 0, at = 0) {
+      if (!ac) return; const t = Math.max(ac.currentTime + 0.002, at || clock() + LOOK), main = sfx; let bus = sfx; if (pn || ["howl", "whisper", "bells"].includes(n)) { bus = ac.createGain(); const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); if (p.pan) p.pan.value = pn; bus.connect(p); p.connect(main); } sfx = bus; try { fx1(n, o, t); } finally { sfx = main; }
     }
     function fx1(n, o, t) {
       switch (n) {
@@ -1850,7 +1943,7 @@
         case "shout": for (const [d, f] of [[0, 170], [0.2, 215]]) { tone(sfx, "sawtooth", f, t + d, 0.2, 0.11 * o, { to: f * 0.72, vib: 0.05 }); noise(sfx, t + d, 0.16, 0.12 * o, "bandpass", 900, 600, 2); } break;
         case "growl": tone(sfx, "sawtooth", 96, t, 0.5, 0.06 * o, { to: 80, vib: 0.08, a: 0.05 }); break;
         case "thud": noise(sfx, t, 0.16, 0.34, "lowpass", 520); tone(sfx, "sine", 110, t, 0.2, 0.3, { to: 45, pluck: true }); meow(t + 0.04, 1.7, 0.1); break;
-        case "pant": noise(sfx, t, 0.16, 0.09 * o, "bandpass", 1500, 2200, 1.2); noise(sfx, t + 0.2, 0.18, 0.06 * o, "bandpass", 1300, 800, 1.2); break;
+        case "pant": noise(sfx, t, 0.2, 0.09 * o, "bandpass", 1500, 2200, 1.2); noise(sfx, t + Math.PI / PANT_RATE, 0.18, 0.06 * o, "bandpass", 1300, 800, 1.2); break;       // out as the chest falls, in as it fills
         case "dash": noise(sfx, t, 0.5, 0.12, "bandpass", 500, 2600); break;
         case "lap": noise(sfx, t, 0.05, 0.07, "bandpass", 1900, 900, 2); tone(sfx, "sine", 620, t + 0.03, 0.05, 0.04, { to: 380 }); break;
         case "snore": noise(sfx, t, 1, 0.08 * o, "bandpass", 180, 260, 3); noise(sfx, t + 1.3, 1, 0.05 * o, "bandpass", 420, 240, 3); break;
@@ -1916,7 +2009,7 @@
         case "deny": tone(sfx, "square", 110, t, 0.16, 0.06); break;
       }
     }
-    return { init, play, prepare, stone, fx, voice, riddle, whisper, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, rid, deep: [!!deep.cata, !!deep.court, !!deep.src.cata, !!deep.src.court], drip: styxT, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
+    return { init, play, prepare, stone, fx, fxAt, voice, riddle, whisper, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, rid, deep: [!!deep.cata, !!deep.court, !!(deep.src.cataA || deep.src.cataB), !!deep.src.court], themes: [!!deep.cataA, !!deep.cataB, !!deep.src.cataA, !!deep.src.cataB], mix: Math.round(Math.max(0, mixB) * 100) / 100, mixTo: Math.round(mixTo * 100) / 100, gains: deep.vol.cataA || deep.vol.cataB ? [deep.src.cataA ? deep.vol.cataA.gain.value : 0, deep.src.cataB ? deep.vol.cataB.gain.value : 0] : [0, 0], cut: [deep.src.cataA ? deep.lp.cataA.frequency.value : 0, deep.src.cataB ? deep.lp.cataB.frequency.value : 0], drip: styxT, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
   })();
 
   // =====================================================================
@@ -1948,6 +2041,7 @@
     }
     return null;
   }
+  const PAWH = new Float64Array(4), PAWUP = new Float64Array(4);       // each paw's drawn height last frame, and how high it has been since it was last down
   function hop() { P.vy = BODY.jump; P.air = true; P.coyote = 0; P.buf = 0; P.hold = 0; P.press = false; P.land = 0; P.dj = true; P.leap = false; P.fell = P.y; Snd.fx("jump"); }
   function leapVel(c) { return [mixn(BODY.leapV[0], BODY.leapV[1], c), mixn(BODY.leapY[0], BODY.leapY[1], c)]; }
   function leapOff() { const [v, y] = leapVel(P.charge); P.vx = Math.sin(P.a) * v; P.vz = Math.cos(P.a) * v; P.vy = y; P.air = true; P.leap = true; P.dj = false; P.hold = 0; P.press = false; P.charge = 0; P.coyote = 0; P.land = 0; P.fell = P.y; puff(P.x, P.y, P.z, 5); Snd.fx("leap"); P.noise = Math.max(P.noise, 4); }
@@ -2335,7 +2429,7 @@
   function stepWorld(dt) {
     tickN++; setDoor();
     const near = (x, z, r) => (P.x - x) ** 2 + (P.z - z) ** 2 < r * r; P.place = LV ? -1 : placeOf(P.x, P.z, P.y); G.zone = zoneNow(); const W1 = { cata: 0.12, home: 0.06, alley: 1.2, roof: 1.5, harbour: 1.35, dark: 1.7, sewer: 0.15, tavern: 0.05, church: 1.15, street: 0.9 }[G.zone]; G.wz += (W1 - G.wz) * Math.min(1, dt); G.gloom += (({ home: 0.5, alley: 0.3, dark: 0.42, church: 0.85, roof: 1.1, street: 0.82, harbour: 0.95, tavern: 0.7 }[G.zone] || 0.8) - G.gloom) * Math.min(1, dt * 0.8);
-    P.noise = Math.max(0, P.noise - dt * 12); const v = Math.hypot(P.vx, P.vz); if (!P.air && !P.rope) P.noise = Math.max(P.noise, P.sneaking || P.tired > 0 ? 0.4 : P.sprint ? 8 : v > 3 ? 5 : v > 1 ? 2.2 : 0); P.lit += (lightLevel(P.x, P.y + 0.3, P.z) * (G.zone === "alley" ? 0.2 : 1) - P.lit) * Math.min(1, dt * 4); P.hid = G.zone === "alley" || (P.lit < 0.24 && (P.sneaking || v < 0.3)); P.hidK += ((P.hid ? 1 : 0) - P.hidK) * Math.min(1, dt * 2.5); if (P.tired > 0 && Math.floor(P.tired / 0.42) !== Math.floor((P.tired + dt) / 0.42)) Snd.fx("pant");
+    P.noise = Math.max(0, P.noise - dt * 12); const v = Math.hypot(P.vx, P.vz); if (!P.air && !P.rope) P.noise = Math.max(P.noise, P.sneaking || P.tired > 0 ? 0.4 : P.sprint ? 8 : v > 3 ? 5 : v > 1 ? 2.2 : 0); P.lit += (lightLevel(P.x, P.y + 0.3, P.z) * (G.zone === "alley" ? 0.2 : 1) - P.lit) * Math.min(1, dt * 4); P.hid = G.zone === "alley" || (P.lit < 0.24 && (P.sneaking || v < 0.3)); P.hidK += ((P.hid ? 1 : 0) - P.hidK) * Math.min(1, dt * 2.5);
     if (G.eat) stepEat(dt); else if (!P.air && !P.rope && !P.dead && P.stun <= 0 && !P.sprint && !folk.some((k) => k.mad > 0 && Math.hypot(k.x - P.x, k.z - P.z) < 3.5)) for (const f of fish) if (!f.got && near(f.x, f.z, 0.95) && Math.abs(P.y - f.y) < 0.4) { G.eat = { f, t: f.k > 0.02 && !f.milk ? 1.1 + f.k * 4.7 : 0, n: -1 }; G.place = f.name; G.placeT = 4; P.vx = P.vz = 0; P.press = false; Snd.fx("sniff"); if (P.place >= 0) for (const k of folk) if (k.place === P.place && k.kind !== "sleeper" && !f.milk) { const q = Math.hypot(k.x - P.x, k.z - P.z); if (k.heed && q < 5.5) { k.stay += 2; if (R() < (k.kind === "keeper" ? 0.7 : 0.16) * k.temper) { k.warn = 1.6 + R() * 1.4; k.vt = 0.3; k.said = 0; stand(k); } } } }
     checks.forEach((c, i) => { if (near(c.x, c.z, c.r || 1.9) && Math.abs(P.y - c.y) < 0.8) { if (G.check !== i || !c.lit) { if (!c.lit) { Snd.fx("soul"); sparkle(c.lx, c.ly + 0.6, c.lz, pk("#5ab8ff"), 16); G.lives = Math.min(9, G.lives + 1); } c.lit = true; G.check = i; store(); } } });
     if (G.t > 6 && !G.msg && !G.eat) for (const h of hints) if (!h.done && near(h.x, h.z, h.r) && Math.abs(P.y - h.y) < 1.6) { h.done = true; say(h.t, 6); break; }
@@ -2383,7 +2477,11 @@
     ease("crouch", clamp((aim ? 0.75 + P.charge * 0.25 : 0) + (P.sneaking && !P.air ? 0.62 : 0) + P.tiredK * 0.4 + (P.rope ? 0.25 : 0), 0, 1), aim ? 11 : 6); ease("wig", P.charge > 0.12 ? 1 : 0, 8); P.tuckT = Math.max(0, (P.tuckT || 0) - dt); ease("tuck", P.tuckT > 0.08 ? 1 : 0, 12);
     ease("bend", clamp(-(P.turn || 0) * 0.14, -0.5, 0.5) * (P.air ? 0.5 : 1), 6); P.la += wrapPi(P.a - P.la) * (1 - Math.exp(-dt * 3)); P.tl = clamp(wrapPi(P.a - P.la) * 0.9, -1, 1); ease("tv", clamp((P.air ? P.vy : 0) / 5, -1, 1), 5); ease("eat", G.eat && G.eat.t > 0.35 && G.eat.t < 6.1 ? 1 : 0, 4);
     const st = D.leg * (0.8 + P.run * 0.9 + P.spK * 0.75) / (0.64 - P.run * 0.22), o = P.ph; P.ph += (v / st) * Math.PI * 2 * dt * (1 - P.run * 0.34 * (1 - P.spK * 0.75));
-    if (!P.air && v > 0.5 && Math.floor(o / Math.PI) !== Math.floor(P.ph / Math.PI)) Snd.fx("step", P.sneaking ? 0.3 : 0.8);
+    { const vy = clamp(P.vy / 4.5, -1, 1);                       // a sound for each paw as the drawing puts it down (pawY, p1), at its moment within the frame
+      for (let f = 0; f < 4; f++) { const h = pawY(D.leg, f, P.ph, P.run, P.amp, P.airK, vy, P.tuck), h0 = PAWH[f]; PAWUP[f] = Math.max(PAWUP[f], h);
+        if (h0 > 0.001 && h <= 0.001) { if (PAWUP[f] > 0.015 && !P.air && P.amp > 0.15) Snd.fxAt("step", (P.sneaking ? 0.3 : 0.62 + P.run * 0.25 + P.spK * 0.35) * (f < 2 ? 1 : 0.8) * Math.min(1, P.amp * 1.3), (0.001 - h) / (h0 - h) * dt); PAWUP[f] = 0; }
+        PAWH[f] = h; } }
+    if (P.tiredK > 0.1) { const r = PANT_RATE / (Math.PI * 2), a = (time - dt) * r - 0.25, b = time * r - 0.25; if (Math.floor(b) > Math.floor(a) || (!P.panting && Math.sin(time * PANT_RATE) > 0.7 && Math.cos(time * PANT_RATE) < 0)) Snd.fxAt("pant", Math.min(1, P.tiredK * 1.1), Math.floor(b) > Math.floor(a) ? (b - Math.floor(b)) / r : 0); } P.panting = P.tiredK > 0.1;   // (the first breath can begin already full)       // one breath out each time the chest is fullest
     const wash = G.eat && G.eat.t > 6.1; P.idle = v < 0.15 && !P.air && !P.rope && !G.eat && !P.press ? P.idle + dt : 0; ease("sit", P.idle > 5 || wash ? 1 : 0, P.idle > 5 || wash ? 2.6 : 6); ease("paw", wash || (P.idle > 9 && P.idle < 24 && P.idle % 9 < 3.4) ? 1 : 0, 4); ease("loaf", P.idle > 26 ? 1 : 0, 1.6); if (P.idle > 14 && Math.random() < dt * 0.12) Snd.fx("purr");
     if (!P.air && Math.random() < dt * (P.tired > 0 ? 4 : 0.5) && G.zone !== "tavern" && G.zone !== "home" && (P.amp < 0.6 || P.tired > 0)) { const n = [P.x + Math.sin(P.a) * 0.7, P.y + 0.6, P.z + Math.cos(P.a) * 0.7]; for (let i = 0; i < 3; i++) parts.push({ x: n[0], y: n[1], z: n[2], vx: Math.sin(P.a) * 0.3 + rnd(-0.1, 0.1), vy: rnd(0.1, 0.25), vz: Math.cos(P.a) * 0.3 + rnd(-0.1, 0.1), life: rnd(0.4, 0.8), c: UI.dim, g: 0 }); }
   }
@@ -2548,10 +2646,16 @@
     coffin: { w: 0.46, h: 0.38, l: 1.15, dip: 0.09, sink: 0, roll: 0.05 }, barrel: { w: 0.46, h: 0.5, l: 0.46, dip: 0.12, sink: 0.22, roll: 0.09 }, crate: { w: 0.6, h: 0.42, l: 0.6, dip: 0.1, sink: 0.12, roll: 0.06 },
   }, LANES = [[14.1, 2.1], [17.45, 2.85], [20.65, 2.15], [23.9, 2.75]], wood = [], DECK = ["raft", "log", "coffin", "raft", "barrel", "beam", "crate", "log", "coffin", "raft"];
   let deal = 0;
-  function refit(m) { const k = DECK[deal++ % DECK.length]; m.kind = k; m.t = WOODS[k]; m.seed = (deal * 0.37) % 1; m.down = 0; m.on = 0; m.lantern = k === "raft"; }
+  // Which piece comes next: each lane deals from its own shuffled deck, and shuffles it again when it runs out. The order changes every
+  // round, so the river never repeats itself, but the sinking pieces stay as rare as in the deck and never come in heaps
+  const BAGS = [[], [], [], []], BAGR = [rng(7), rng(19), rng(31), rng(43)];
+  function refit(m) { const B = BAGS[m.lane]; if (!B.length) { B.push(...DECK); for (let k = B.length - 1; k > 0; k--) { const j = Math.floor(BAGR[m.lane]() * (k + 1)); [B[k], B[j]] = [B[j], B[k]]; } } const k = B.pop(); deal++; m.kind = k; m.t = WOODS[k]; m.seed = (deal * 0.37) % 1; m.down = 0; m.on = 0; m.lantern = k === "raft"; }
   function startRiver() {
-    wood.length = 0; riverSolids.length = 0; deal = 0; for (const s of WORLDS[1].solids) if (s.x1 > RIVER.x0 - 1.5 && s.x0 < RIVER.x1 + 0.5 && s.z1 > RIVER.z0 - 0.5 && s.z0 < RIVER.z1 + 4 && s.y0 < CF) riverSolids.push(s);
-    for (let i = 0; i < 44; i++) { const lane = i % 4, m = { lane, ph: i * 1.7, z: 93 + ((i >> 2) * 6.8 + lane * 2.9) % 75, x: LANES[lane][0], y: RIVER.y, vx: 0, vz: LANES[lane][1], load: 0, s: { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0, gx: 0, gz: 0, wood: true } }; refit(m); wood.push(m); riverSolids.push(m.s); } moveWood(0);
+    wood.length = 0; riverSolids.length = 0; deal = 0; for (let l = 0; l < 4; l++) { BAGS[l].length = 0; BAGR[l] = rng(7 + l * 12); } for (const s of WORLDS[1].solids) if (s.x1 > RIVER.x0 - 1.5 && s.x0 < RIVER.x1 + 0.5 && s.z1 > RIVER.z0 - 0.5 && s.z0 < RIVER.z1 + 4 && s.y0 < CF) riverSolids.push(s);
+    // nine pieces a lane (there were eleven), and uneven gaps: some come in twos and threes, then a long empty stretch
+    const GAPS = [4.4, 5, 5.6, 6.5, 7.5, 8.6, 10, 12, 15.2], zs = [];
+    for (let lane = 0; lane < 4; lane++) { const g = GAPS.slice(), rr = rng(41 + lane * 13); for (let k = g.length - 1; k > 0; k--) { const j = Math.floor(rr() * (k + 1)); [g[k], g[j]] = [g[j], g[k]]; } let z = 93 + lane * 5.3; for (const q of g) { zs.push([lane, z]); z += q; } }
+    for (let i = 0; i < zs.length; i++) { const [lane, z0] = zs[i], m = { lane, ph: i * 1.7, z: 93 + ((z0 - 93) % 74.8), x: LANES[lane][0], y: RIVER.y, vx: 0, vz: LANES[lane][1], load: 0, s: { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0, gx: 0, gz: 0, wood: true } }; refit(m); wood.push(m); riverSolids.push(m.s); } moveWood(0);
   }
   const overRiver = () => LV === 1 && P.x > RIVER.x0 && P.x < RIVER.x1 && P.z > RIVER.z0 && P.z < RIVER.z1;
   function moveWood(dt) {
@@ -2567,7 +2671,8 @@
   function stepRiver(dt) {
     if (P.y > CF - 2 || P.x > 40) { P.ride = null; P.cx = P.cz = 0; return; } moveWood(dt); const was = P.ride; P.ride = null;
     if (!P.air && !P.dead && overRiver()) for (const m of wood) { const s = m.s; if (P.x > s.x0 - 0.2 && P.x < s.x1 + 0.2 && P.z > s.z0 - 0.2 && P.z < s.z1 + 0.2 && Math.abs(P.y - s.y1) < 0.2) { P.ride = m; break; } }
-    if (P.air && !P.dead && P.vy < 0 && overRiver() && P.y > RIVER.y - 0.06) for (const m of wood) {      // an edge missed by a paw's width: the claws find it
+    if (!P.air) P.rose = false; else if (P.vy > 0.5) P.rose = true;                    // did he jump? (walking off an edge is not a jump)
+    if (P.air && P.rose && !P.dead && P.vy < 0 && overRiver() && P.y > RIVER.y - 0.06) for (const m of wood) {      // a jump that misses an edge by a paw's width: the claws find it. Walking off the edge is his own choice
       const s = m.s, x = clamp(P.x, s.x0, s.x1), z = clamp(P.z, s.z0, s.z1); if (P.y > s.y1 + 0.05 || P.y < s.y1 - 0.45 || Math.hypot(P.x - x, P.z - z) > 0.45) continue;
       P.x = x; P.z = z; P.y = s.y1; P.vy = 0; P.air = false; P.leap = false; P.dj = false; P.ride = m; Snd.fx("scrabble"); break; }
     const m = P.ride;
@@ -2955,7 +3060,7 @@
     if (!e.repeat) { Snd.init(); if (G.mode !== "pause") Snd.play(); } held[c] = true; if (e.repeat) return;
     const L = c === "ArrowLeft" || c === "KeyA", R = c === "ArrowRight" || c === "KeyD", U = c === "ArrowUp" || c === "KeyW", D = c === "ArrowDown" || c === "KeyS";
     if (/^Digit[123]$/.test(c) && G.mode !== "leap") pickCat(+c[5] - 1);                     // works on the select screen AND live in the level
-    else if (c === "KeyM") mute(); else if (c === "KeyG") glitchNow();
+    else if (c === "KeyM") mute(); else if (c === "KeyG") glitchNow(); else if (c === "KeyV") { const q = Snd.state; G.msg = { t: "TUNNELS A " + Math.round(q.gains[0] * 105) + "% B " + Math.round(q.gains[1] * 105) + "% (DEV)", d: 2.5 }; }
     else if (G.mode === "select") { if (L) pickCat(G.cat - 1); else if (R) pickCat(G.cat + 1); else if (c === "KeyN") { G.saved = null; confirm(); } else if (c === "Enter" || c === "Space") confirm(); }
     else if (G.mode === "play") { if (U) { if (time - (inp.lastU || -9) < 0.34) inp.sprintL = true; inp.lastU = time; } if (c === "KeyF") sniffKey(); else if (c === "KeyR") meowKey(); else if (c === "Escape" || c === "KeyP") setPause(true); else if (c === "KeyH") G.dev = !G.dev; else if (c === "KeyN") { G.check = (G.check + 1) % checks.length; checks[G.check].lit = true; G.livesT = 0; respawn(); } }
     else if (G.mode === "pause") { if (U || D) { G.menu = (G.menu + (D ? 1 : 5)) % 6; } else if (c === "Enter" || c === "Space") confirm(); else if (c === "Escape" || c === "KeyP") setPause(false); }
@@ -3024,5 +3129,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
