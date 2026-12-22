@@ -519,7 +519,7 @@
   // =====================================================================
   //  WORLD: solids (collision, bucketed by map cell) + static polygons
   // =====================================================================
-  const M = { COBBLE: 1, BRICK: 2, TIMBER: 3, ROOF: 4, WOOD: 5, IRON: 6, LAMP: 7, SIDE: 8, CLOTH: 9, CRATE: 10, LEADS: 11, WATER: 12, AWNING: 13, HEMP: 14, CHURCH: 15, GRATE: 16, BONE: 17, SOUL: 18, STONE: 19, SEWER: 20, SWALL: 21, PLANK: 22, DIRT: 23, TWALL: 24, FIRE: 25, HULL: 26, PAPER: 27, CWALL: 28, CFLOOR: 29, MURAL: 30, DRIFT: 31, RAPID: 32, FALL: 33, VOID: 34, SIGIL: 35, RUNE: 36 };
+  const M = { COBBLE: 1, BRICK: 2, TIMBER: 3, ROOF: 4, WOOD: 5, IRON: 6, LAMP: 7, SIDE: 8, CLOTH: 9, CRATE: 10, LEADS: 11, WATER: 12, AWNING: 13, HEMP: 14, CHURCH: 15, GRATE: 16, BONE: 17, SOUL: 18, STONE: 19, SEWER: 20, SWALL: 21, PLANK: 22, DIRT: 23, TWALL: 24, FIRE: 25, HULL: 26, PAPER: 27, CWALL: 28, CFLOOR: 29, MURAL: 30, DRIFT: 31, RAPID: 32, FALL: 33, VOID: 34, SIGIL: 35, RUNE: 36, GRAVE: 37 };
   const CS = 7, MAPN = 24;                                       // one map character = 7 x 7 metres
   // =====================================================================
   //  REGIONS. The world is a list of regions in one shared set of coordinates. Each owns its scenery (polygons, walls,
@@ -911,6 +911,7 @@
     for (const k of catchers) if ((k.x - cx) ** 2 + (k.z - cz) ** 2 < 1500 && !deep && (k.y < -2) === uy) halosL.push({ x: k.lx, y: k.ly, z: k.lz, c: k.mode === "chase" ? [1, 0.3, 0.16] : k.form.c, f: (0.9 + 0.1 * Math.sin(time * 13)) * k.form.p, green: true });
     if (deep && RID.glow > 0.02) halosL.push({ x: RID.x, y: CF + COURT.top + 0.75, z: RID.z, c: [1, 0.42, 0.1], f: 1.9 * RID.glow * (0.85 + 0.15 * Math.sin(time * 2.1) + 0.05 * Math.sin(time * 7.3)), soul: true, dim: true });
     for (const g of ghosts) if (!deep && (g.x - cx) ** 2 + (g.z - cz) ** 2 < 600) halosL.push({ x: g.x, y: g.y + 0.5, z: g.z, c: [0.16, 0.5, 0.7], f: 0.35, soul: true });
+    if (LV === CAT && deep) { roomLamps(cx, cz, halosL); spiritLamps(halosL); }
     if (deep && cam.y < CF - 2) for (const m of wood) if (m.lantern && Math.abs(m.z - cz) < 40) halosL.push({ x: m.x + (m.t.w - 0.21), y: m.y + m.t.h + 0.66, z: m.z - m.t.l + 0.15, c: [1, 0.62, 0.26], f: 0.95 + 0.1 * Math.sin(time * 8 + m.ph), k: m.ph });
     lamps = halosL.slice().sort((a, b) => dd(a) - dd(b)).slice(0, 7);
   }
@@ -934,7 +935,7 @@
     };
     if (LV === 0) { world(0); if (peek) { polyWorld = 1; L0 = L1 = true; draw(W1.top); } } else if (LV === CAT) { world(1); if (up && WORLDS[0].built) world(0, cam.x < 20.4); } else world(LV);
     { const nb = gateView(); if (nb >= 0) world(nb); }             // a neighbouring region, seen through the place where the two join
-    if (LV === 1) { polyWorld = 1; drawWood(); } polyWorld = 0; polyMask = -1; if (deep) return;
+    if (LV === 1) { polyWorld = 1; drawWood(); drawLids(); } polyWorld = 0; polyMask = -1; if (deep) return;
     // ropes to walk on
     for (const q of ropes) { if (cam.y < -2 || (q.a[0] - cam.x) ** 2 + (q.a[2] - cam.z) ** 2 > 1600) continue; const A = face([0, 1, 0], 14, [0, 0], 1, 0, 0, 1, 1, q.slick), n = 16; let a = ropePoint(q, 0); for (let i = 1; i <= n; i++) { const b = ropePoint(q, i / n), w = 0.035, dx = (b[2] - a[2]) / (q.len / n) * w, dz = -(b[0] - a[0]) / (q.len / n) * w; poly([[a[0] - dx, a[1], a[2] - dz], [a[0] + dx, a[1], a[2] + dz], [b[0] + dx, b[1], b[2] + dz], [b[0] - dx, b[1], b[2] - dz]], A); poly([[a[0], a[1] - 0.06, a[2]], [b[0], b[1] - 0.06, b[2]], b, a], A); a = b; } }
     // washing lines high overhead
@@ -1021,6 +1022,7 @@
   // The "pixel shader": once per visible pixel, from depth and face id
   // The shader runs in bands of rows. Called many times a frame it is optimised as a whole by the browser (called once, it was only ever
   // half-optimised and thrown away again at the end of every frame). The last shaded colour carries from band to band, as before
+  const GRAVE_LIGHT = 1;                                           // to adjust: how far the graves stand out in the dark. 0 is not at all
   let lR = 0, lG = 0, lB = 0, li = -2, fine = 0;
   const BAND = 8;
   function shadeStreet(cat) { lR = 0; lG = 0; lB = 0; li = -2; fine = 0; for (let y = 0; y < VH; y += BAND) shadeBand(cat, y, Math.min(VH, y + BAND)); }
@@ -1049,8 +1051,8 @@
           const l = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz); nx *= l; ny *= l; nz *= l;
           const gap = e > 0.43 && !far, k = gap ? 0.35 : 0.8 + hh * 0.4; R = 74 * k; Gg = 78 * k; B = 92 * k; wet = gap ? 0.2 : 1; break;
         }
-        case 2: case 8: case 19: {
-          const big = FM[id] === 19 ? 2 : 1, rh = 0.15 * big, row = Math.floor(wy / rh), uu = al / (0.38 * big) + (row & 1) * 0.5, cl = Math.floor(uu), hh = ih(cl, row + FP[o7 + 10] * 99);
+        case 2: case 8: case 19: case 37: {
+          const big = FM[id] === 19 || FM[id] === 37 ? 2 : 1, rh = 0.15 * big, row = Math.floor(wy / rh), uu = al / (0.38 * big) + (row & 1) * 0.5, cl = Math.floor(uu), hh = ih(cl, row + FP[o7 + 10] * 99);
           const k = (!far && (wy / rh - row < 0.16 || uu - cl < 0.07) ? 0.55 : 0.7 + hh * 0.5);
           if (big === 2) { R = 74 * k; Gg = 78 * k; B = 84 * k; } else if (FP[o7 + 10] > 0.5) { R = 78 * k; Gg = 72 * k; B = 78 * k; } else { R = 98 * k; Gg = 62 * k; B = 56 * k; }
           if (FM[id] === 2 && wy > 0) {
@@ -1058,6 +1060,8 @@
             if (dd < 0.48 && wy < 1.72) { const c = dd > 0.38 || wy > 1.6 ? 0.9 : Math.abs((dd * 5) % 1) < 0.14 ? 0.3 : 0.62; R = 62 * c; Gg = 44 * c; B = 40 * c; }
             else if (wd < 0.56 && wy > 0.6 && wy < 1.6) { if (wd > 0.48 || wy < 0.68 || wy > 1.52 || Math.abs(((wd * 4) % 1) - 0.5) > 0.4 || Math.abs(wy - 1.1) < 0.03) { R = 48; Gg = 36; B = 34; } else if (FP[o7 + 10] > 0.78) { er = 150; eg = 84; eb = 26; } else { R = 22; Gg = 28; B = 40; } }
           }
+          // A grave stands out from the dark by a cold breath of light along the edge of its lid, a little more of it near the cat
+          if (FM[id] === 37) { let e; if (FP[o7 + 9] < 0.5) e = fny > 0.5 ? 1 : 0.5; else { const q = wy - CF; e = q > 0.6 ? 0.25 * smooth(0.6, 0.72, q) : 0.3 * smooth(0.4, 0, q); } if (fny > 0.5) { const c = Math.abs((wz - FP[o7 + 1]) * FP[o7 + 2] - (wx - FP[o7]) * FP[o7 + 3]), m = Math.min(al, FP[o7 + 8] - al, c, 1.06 - c); e = 0.2 + 0.5 * smooth(0.24, 0, m); } const dx1 = wx - cx0, dz1 = wz - cz0, s = GRAVE_LIGHT * e * (0.6 + 0.7 * smooth(36, 3, dx1 * dx1 + dz1 * dz1)); er += 20 * s; eg += 31 * s; eb += 40 * s; }
           break;
         }
         case 3: {
@@ -1115,7 +1119,7 @@
           if (hd) { R = 148 * k0; Gg = 138 * k0; B = 112 * k0; if ((Math.abs(Math.abs(x1) - 0.042) < 0.022 && Math.abs(y1 - 1.44) < 0.026) || (Math.abs(x1) < 0.045 && Math.abs(y1 - 1.335) < 0.012)) { R = 22; Gg = 16; B = 16; } } else if (hood || robe) { const fold = Math.sin(x1 * 46 + y1 * 2) > 0.5 ? 0.7 : 1; if (t < 0.34) { R = 92 * fold; Gg = 30 * fold; B = 26 * fold; } else if (t < 0.67) { R = 34 * fold; Gg = 44 * fold; B = 62 * fold; } else { R = 48 * fold; Gg = 50 * fold; B = 34 * fold; } } else if (lant) { R = 190; Gg = 150; B = 60; } else if (staff) { R = 40; Gg = 28; B = 20; } break;
         }
         case 31: { const top = fny > 0.6, c0 = top ? (Math.abs(FP[o7 + 2]) > 0.7 ? (wz - FP[o7 + 1]) : (wx - FP[o7])) : wy - FP[o7 + 7], g = ih(Math.floor(c0 * 17 + sn(al * 2.1) * 0.6 + FP[o7 + 10] * 40), Math.floor(al * 0.9 + FP[o7 + 10] * 9)), pl = Math.abs((((c0 * 3.4) % 1) + 1) % 1 - 0.5) > 0.46, kn = ((al * 1.7 + FP[o7 + 10] * 5) % 1 - 0.5) ** 2 + (((c0 * 5) % 1 + 1) % 1 - 0.5) ** 2 < 0.012, k = (pl ? 0.4 : kn ? 0.55 : 0.68 + g * 0.45); R = 94 * k; Gg = 74 * k; B = 58 * k; wet = pl ? 0.1 : 0.8; shin = 20; if (!top && c0 < 0.12) { R *= 0.5; Gg *= 0.62; B *= 0.5; } break; }
-        case 29: { const row = Math.floor(wz / 0.72), uu = wx / 0.86 + (row & 1) * 0.5 + ih(row) * 0.3, cl = Math.floor(uu), v = wz / 0.72 - row, u0 = uu - cl, hh = ih(cl, row), gp = !far && (v < 0.06 || u0 < 0.05), pud = sn(wx * 0.9 + 1.3) * sn(wz * 0.7) + sn(wx * 0.31 - wz * 0.43) * 0.6; let k = gp ? 0.4 : 0.66 + hh * 0.4; if (pud > 0.75 && fny > 0.5) { k *= 0.45; nx = sn(wx * 4 + tm * 1.2) * 0.04; nz = sn(wz * 5 - tm) * 0.04; wet = 1.7; shin = 44; } else { wet = gp ? 0 : 0.55; nx = (hh - 0.5) * 0.16; nz = (ih(row, cl) - 0.5) * 0.16; } R = 70 * k; Gg = 70 * k; B = 74 * k; break; }
+        case 29: { const row = Math.floor(wz / 0.72), uu = wx / 0.86 + (row & 1) * 0.5 + ih(row) * 0.3, cl = Math.floor(uu), v = wz / 0.72 - row, u0 = uu - cl, hh = ih(cl, row), gp = !far && (v < 0.06 || u0 < 0.05), pud = sn(wx * 0.9 + 1.3) * sn(wz * 0.7) + sn(wx * 0.31 - wz * 0.43) * 0.6; let k = gp ? 0.4 : 0.66 + hh * 0.4; if (pud > 0.75 && fny > 0.5) { k *= 0.45; nx = sn(wx * 4 + tm * 1.2) * 0.04; nz = sn(wz * 5 - tm) * 0.04; wet = 1.7; shin = 44; } else { wet = gp ? 0 : 0.55; nx = (hh - 0.5) * 0.16; nz = (ih(row, cl) - 0.5) * 0.16; } R = 70 * k; Gg = 70 * k; B = 74 * k; if (FP[o7 + 11]) { const u = (((wx % 3.5) + 3.5) % 3.5) - 1.75, w = (((wz % 3.5) + 3.5) % 3.5) - 1.75, au = u < 0 ? -u : u, aw = w < 0 ? -w : w, lg = FP[o7 + 11] === 1, a = Math.max(0, au - (lg ? 1.05 : 0.45)), b = Math.max(0, aw - (lg ? 0.45 : 1.05)), d = Math.sqrt(a * a + b * b); if (d < 0.7) { const dx1 = wx - cx0, dz1 = wz - cz0, q = 1 - d / 0.7, s = GRAVE_LIGHT * q * q * (gp ? 0.5 : 1) * (0.6 + 0.7 * smooth(36, 3, dx1 * dx1 + dz1 * dz1)); er = 13 * s; eg = 21 * s; eb = 28 * s; } } break; }
         case 32: { const v = tm * 2.5, p = wz - v, e = Math.abs(wx - 15.75), s1 = sn(wx * 2.3 + sn(p * 0.55) * 1.9), s2 = sn(p * 1.15 + sn(wx * 1.1 + p * 0.2) * 2.1), s3 = ih(Math.floor(p * 2.6), Math.floor(wx * 7 + sn(p * 0.8) * 2)), big = sn(wz * 0.5 - tm * 1.1 + wx * 0.25), near = clamp(1 - (wz - 94) / 11, 0, 1), side = e > 11 ? (e - 11) * 0.5 : 0, m = s1 * 0.4 + s2 * 0.45 + big * 0.22; nx = s1 * 0.2 + s2 * 0.08; nz = s2 * 0.22 + big * 0.14; const l = 1 / Math.sqrt(nx * nx + 1 + nz * nz); nx *= l; ny = l; nz *= l; const sw = 0.5 + 0.5 * m; R = 12; Gg = 30; B = 36; er = 2 + sw * 5; eg = 8 + sw * 13; eb = 13 + sw * 18; wet = 2.2; shin = 18; const fo = m + s3 * 0.5 + near * 1.1 + side; if (fo > 0.8) { const k = Math.min(1, (fo - 0.8) * 1.5) * (0.5 + s3 * 0.5); R = 12 + 130 * k; Gg = 30 + 140 * k; B = 36 + 140 * k; er += 26 * k; eg += 34 * k; eb += 40 * k; } break; }
         case 33: { const a = wx * 5, v = wy * 1.3 + tm * 8, s = ih(Math.floor(a + sn(wy * 1.6 + wx) * 0.8), Math.floor(v)) * 0.55 + ih(Math.floor(a * 2.3), Math.floor(v * 0.7 + 3)) * 0.5, k = clamp(0.22 + s * 0.8 + sn(wx * 1.3 + tm * 0.8) * 0.12, 0, 1); R = 34 + 122 * k; Gg = 44 + 128 * k; B = 52 + 130 * k; er = 24 * k; eg = 34 * k; eb = 42 * k; wet = 0.8; shin = 14; break; }
         case 34: R = 5; Gg = 5; B = 7; if (FP[o7 + 10]) { er = 22; eg = 31; eb = 54; } break;
@@ -1196,6 +1200,18 @@
     "                                                ", "                                                ",
     "                                                ", "                                                "];
   const ca = (i, j) => { const c = CATA[j] && CATA[j][i]; return c === " " || !c ? "" : c; }, CEIL = { ".": 3.1, b: 2.8, x: 3.7, g: 3.1 };
+  // ---- The graves: every stone tomb in the crypts, hollow, with a lid that can be moved (p38). long: it lies along x. lx, lz, la: where a cat would lie
+  // in it, and which way. BEDS: the big ones outside Cinder's room; Tom sleeps in one of those. k: how far the lid has gone, 0..1. side: which way.
+  // slide: the one she likes to look behind; its lid only slides, so it never lies in her way. The tomb under her dolls' house is not among them: it stays as it is
+  const tombAt = (i, j) => hash(i * 3 + 1, j * 5 + 2), hers = (i, j) => i > 13 && i < 18 && j > 16 && j < 21, GRAVES = [];
+  for (let j = 0; j < KN; j++) for (let i = 0; i < KN; i++) if (ca(i, j) === "x" && tombAt(i, j) > 0.35 && !(i === 15 && j === 17)) { const x = (i + 0.5) * KS, z = (j + 0.5) * KS, long = tombAt(i, j) > 0.7, s = hash(j + 5, i) > 0.5 ? 1 : -1, at = i + "," + j; GRAVES.push({ id: "grave:" + i + "-" + j, i, j, x, z, long, bed: tombAt(i, j) > 0.5 && !hers(i, j), lx: x + (long ? s * 0.46 : 0), lz: z + (long ? 0 : s * 0.46), la: (long ? Math.PI / 2 : 0) + (s > 0 ? 0 : Math.PI), room: j < 20 ? "east" : j < 30 ? "south" : i < 20 ? "stair" : "deep", slide: at === "15,19", k: 0, open: false, side: 1, spirit: false, wait: -1, lid: null, ramp: [null, null] }); }
+  const BEDS = GRAVES.filter((g) => g.bed);
+  // What a lid is to paws and shoulders: a board on top; once it has tipped, a slope against one side
+  function setLid(g) {
+    if (!g.lid) return; const sl = g.slide ? 0.42 * g.k : 0.5 * Math.min(1, g.k / 0.55), v = g.side * sl, down = !g.slide && g.k > 0.55, put = (s, on, y0, y1) => { s.y0 = on ? y0 : -61; s.y1 = on ? y1 : -60; }; if (g.long) { g.lid.z0 = g.z + v - 0.53; g.lid.z1 = g.z + v + 0.53; } else { g.lid.x0 = g.x + v - 0.53; g.lid.x1 = g.x + v + 0.53; }
+    put(g.lid, !down, CF + 0.72, CF + 0.86); [1, -1].forEach((s, q) => put(g.ramp[q], down && g.side === s, CF - 0.1, CF + (s > 0 ? 0.78 : 0.05)));
+  }
+  const TOM = { st: 0, told: 0, seed: 0, room: "east", grave: null, x: 0, y: CF, z: 0, a: 0, v: 0, ph: 0, vy: 0, amp: 0, run: 0, air: 0, sit: 0, loaf: 0, pawK: 0, crouch: 0, wig: 0, stretch: 0, t: 0, go: 0, hop: null, crumbs: [], said: 0, talkT: 0, ans: 0, hy: 0, b: { blink: 0, next: 2, ear: 0, earNext: 2 } };      // the cat himself: see p37
   const COURT = { x: 33.5 * KS, z: 33.5 * KS, r: 15.75, top: 1.4, r1: 7 };
   if (TEST_REGION) CATA[33] = CATA[33].slice(0, 38) + ".........g";      // test only: a tunnel east from the round court to a gate at the edge of the map
   const RF = 0.48 - 79 * 0.33, RIVER = { x0: 3.5, x1: 28, z0: 91.1, z1: 168, y: RF - 0.35, flow: 2.5, isle: [26, 28, 140.4, 143.1] }, busts = [], skullsIn = [];
@@ -1266,7 +1282,7 @@
     const rows = [];                                               // openings in the round wall
     for (let j = 0; j < KN; j++) { yield; for (let i = 0; i < KN; i++) {
       const c = ca(i, j); if (!c || c === "R") continue; const x0 = i * KS, z0 = j * KS, x1 = x0 + KS, z1 = z0 + KS, fl = CF, h = CEIL[c], top = CF + h, r = hash(i * 3 + 1, j * 5 + 2), wx = !!(ca(i + 1, j) && ca(i - 1, j) && !ca(i, j - 1) && !ca(i, j + 1)), wz = !!(ca(i, j + 1) && ca(i, j - 1) && !ca(i - 1, j) && !ca(i + 1, j));
-      quad([[x0, fl, z0], [x1, fl, z0], [x1, fl, z1], [x0, fl, z1]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, r)); solid(x0, x1, CF - 3, fl, z0, z1);
+      const grave0 = c === "x" && GRAVES.find((q) => q.i === i && q.j === j); quad([[x0, fl, z0], [x1, fl, z0], [x1, fl, z1], [x0, fl, z1]], face([0, 1, 0], 29, [0, 0], 1, 0, 0, 1, 1, r, { h1: grave0 ? (grave0.long ? 1 : 2) : 0 })); solid(x0, x1, CF - 3, fl, z0, z1);
       quad([[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]], face([0, -1, 0], 28, [x0, z0], 1, 0, 0, KS, KS, 0.6)); solid(x0, x1, top, top + 1.4, z0, z1);
       for (const [nx, nz, ax, az] of SIDES) {
         const n = ca(i + nx, j + nz), bx = x0 + (nx > 0 ? KS : 0), bz = z0 + (nz > 0 ? KS : 0), N = [-nx, 0, -nz], stairs = i === 11 && j === 40 && nx < 0;
@@ -1280,7 +1296,12 @@
       // ribs of dressed stone where a tunnel runs straight
       if ((wx || wz) && c !== "x" && (i + j) % 2 === 0) { const m = wx ? x0 + KS / 2 : z0 + KS / 2, B = (a, b, y0, y1, ghost) => (wx ? box(m - 0.22, m + 0.22, y0, y1, z0 + a, z0 + b, 19, { seed: 0.4, ghost }) : box(x0 + a, x0 + b, y0, y1, m - 0.22, m + 0.22, 19, { seed: 0.4, ghost })); B(0, 0.3, CF, top); B(KS - 0.3, KS, CF, top); B(0, KS, top - 0.5, top, true); B(0.3, 0.62, top - 0.95, top - 0.5, true); B(KS - 0.62, KS - 0.3, top - 0.95, top - 0.5, true); }
       // what people leave behind
-      if (c === "x" && r > 0.35) { const a = r > 0.7, X = x0 + KS / 2, Z = z0 + KS / 2, w = a ? 1.05 : 0.45, d = a ? 0.45 : 1.05; box(X - w, X + w, CF, CF + 0.72, Z - d, Z + d, 19, { seed: 0.4 }); const o = r > 0.5 ? 0.28 : 0; box(X - w - 0.08 + o, X + w + 0.08 + o, CF + 0.72, CF + 0.86, Z - d - 0.08, Z + d + 0.08, 19, { seed: 0.6 }); }
+      const gr = grave0;
+      if (c === "x" && r > 0.35 && !gr) { const X = x0 + KS / 2, Z = z0 + KS / 2; box(X - 1.05, X + 1.05, CF, CF + 0.72, Z - 0.45, Z + 0.45, 19, { seed: 0.4 }); box(X - 0.85, X + 1.41, CF + 0.72, CF + 0.86, Z - 0.53, Z + 0.53, 19, { seed: 0.6 }); }      // her dolls' house stands on this
+      if (gr) {                                                    // four stone sides and a floor. The lid is drawn where it happens to be (drawLids)
+        const X = gr.x, Z = gr.z, B = (u0, u1, v0, v1, y0, y1, sd) => (gr.long ? box(X + u0, X + u1, CF + y0, CF + y1, Z + v0, Z + v1, 37, { seed: sd }) : box(X + v0, X + v1, CF + y0, CF + y1, Z + u0, Z + u1, 37, { seed: sd })), S = (v0, v1, sl) => (gr.long ? solid(X - 1.13, X + 1.13, 0, 0, Z + v0, Z + v1, 0, sl) : solid(X + v0, X + v1, 0, 0, Z - 1.13, Z + 1.13, sl, 0)); B(-1.05, 1.05, -0.45, -0.35, 0, 0.72, 0.4); B(-1.05, 1.05, 0.35, 0.45, 0, 0.72, 0.4); B(-1.05, -0.95, -0.35, 0.35, 0, 0.72, 0.4); B(0.95, 1.05, -0.35, 0.35, 0, 0.72, 0.4); B(-0.95, 0.95, -0.35, 0.35, 0, 0.09, 0.7);
+        gr.lid = S(-0.53, 0.53, 0); gr.ramp = [S(0.45, 1.2, -0.97), S(-1.2, -0.45, 0.97)]; setLid(gr);
+      }
       if (c === "b" && r > 0.55 && (wx || wz)) { const g = r > 0.78 ? 1 : -1; for (let k = 0; k < 2; k++) { const u = 0.5 + k * 1.3 + hash(k, i) * 0.9, w = KS / 2 + g * (KS / 2 - 0.24 - hash(i, k) * 0.22), q = 0.14; rec(skullsIn, { x: x0 + (wx ? u : w), y: CF + q * 0.92, z: z0 + (wx ? w : u), yaw: hash(k + i, j) * 6.28, s: q, w: null }); } }
     } }
     yield;
@@ -1335,6 +1356,7 @@
         S.forEach((s, q) => { const s2 = S[(q + 1) % 4], m = [(s[0] + s2[0]) / 2, (s[1] + s2[1]) / 2]; const n = [u[0] * m[0] - u[1] * m[1], 0.09, u[1] * m[0] + u[0] * m[1]], e0 = pt(s, w, 0); quad([pt(s, w, y), pt(s2, w, y), pt(s2, t, y + hh), pt(s, t, y + hh)], face(norm(n), 36, [(pt(s, w, 0)[0] + pt(s2, w, 0)[0]) / 2, (pt(s, w, 0)[2] + pt(s2, w, 0)[2]) / 2], (pt(s2, w, 0)[0] - e0[0]) / (2 * w), (pt(s2, w, 0)[2] - e0[2]) / (2 * w), y, 1, hh, k / 5)); }); quad(S.map((s) => pt(s, t, y + hh)), face([0, 1, 0], 19, c, 1, 0, 0, 1, 1, 0.4)); solid(c[0] - 0.26, c[0] + 0.26, y, y + hh, c[1] - 0.26, c[1] + 0.26); rec(torches, { x: c[0], y: y + hh + 0.06, z: c[1], k: 50 + k, small: true });
         const g = [X + Math.cos(a + 0.63) * 12.2, Z + Math.sin(a + 0.63) * 12.2]; box(g[0] - 0.55, g[0] + 0.55, CF, CF + 7.6, g[1] - 0.55, g[1] + 0.55, 19, { seed: 0.4 }); box(g[0] - 0.75, g[0] + 0.75, CF, CF + 0.5, g[1] - 0.75, g[1] + 0.75, 19, { seed: 0.6 }); if (k !== 1 && k !== 3) { const b = a + 0.63, hx = Math.abs(Math.cos(b)) > Math.abs(Math.sin(b)), nx = hx ? -Math.sign(Math.cos(b)) : 0, nz = hx ? 0 : -Math.sign(Math.sin(b)); torch(g[0] + nx * 0.55, CF + 2, g[1] + nz * 0.55, nx, nz, 0.75); } } }
     for (const c of checks) if (c.y < -12) { box(c.lx - 0.16, c.lx + 0.16, c.y, c.y + 0.22, c.lz - 0.16, c.lz + 0.16, 19, { ghost: true }); box(c.lx - 0.09, c.lx + 0.09, c.y + 0.22, c.y + 0.46, c.lz - 0.09, c.lz + 0.09, 6, { ghost: true }); }
+    roomSolids();
     layer = 0; makeGrid(CAT); WORLDS[1].top = WORLDS[1].statics.filter((s) => s.p.some((q) => q[1] > -9 && q[2] < 62 && q[0] < 21)); WORLDS[1].built = true;
   }
   // ---- THE TEST VAULT (only with ?test-region in the address). An empty room past the gate east of the round court, a region of its own:
@@ -1897,6 +1919,10 @@
       });
       const end = t + 0.5; for (const x of [...oscs, am, js]) { x.start(t0); x.stop(end); } nz.start(t0, Math.random()); nz.stop(end); am.onended = () => { voxN--; out.disconnect(); pn.disconnect(); }; return t - t0;
     }
+    function sample(b, vol, pn, cut) {                              // a finished buffer in the room: louder, duller and further round as it moves
+      const s = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(), t = ac.currentTime + 0.01; s.buffer = b; f.type = "lowpass"; f.frequency.value = cut; g.gain.value = vol; if (p.pan) p.pan.value = pn; s.connect(f); f.connect(p); p.connect(g); g.connect(voxOut); s.start(t); s.onended = () => g.disconnect();
+      return { end: t + b.duration, set(v, q, c) { const n = ac.currentTime; g.gain.setTargetAtTime(v, n, 0.12); f.frequency.setTargetAtTime(c, n, 0.15); if (p.pan) p.pan.setTargetAtTime(q, n, 0.1); }, stop(k) { const n = ac.currentTime; g.gain.setTargetAtTime(0, n, k); try { s.stop(n + k * 6); } catch (e) { /* already over */ } this.end = 0; } };
+    }
     const pick = (a) => a[Math.floor(Math.random() * a.length)], BASE = { gent: [122, 0.98], widow: [225, 1.16], drunk: [98, 0.94], sailor: [108, 0.95], keeper: [112, 0.92], fiddler: [138, 1.02], digger: [88, 0.92], sleeper: [130, 1] };
     // What a person says, how they say it. Returns how long the mouth is moving.
     function voice(f, kind, vol = 1, pn = 0) {
@@ -1917,6 +1943,12 @@
     function whisper(id, vol, pn, muffle, near) {
       if (!ac) return; const [tract, rough] = FORMW[id] || FORMW.lamp, l = pick(LINES.hunt).slice(); if (near) l.unshift(pick(["h.@.", "sh.@.", "s.i."]));
       throat(l, { pitch: 80, tract: tract * (0.96 + Math.random() * 0.08), rough, breath: 1.5, rate: near ? 0.8 : 0.62, rise: 0, hold: 0.25, gap: 0.05, vol: vol * 0.55, pan: pn, muffle: muffle || 6500, whisper: true, dest: whisperIn });
+    }
+    // The dead have the same long cold hall to whisper in as the catchers. burst: all of them at once, out of nowhere; otherwise one voice, somewhere
+    const DEAD = [["l.e.t", "m.i.", ".@.p"], ["s.o.", "k.o.ld"], ["h.u.", "w.o.k", "m.i."], ["n.o.t", "y.e.t"], [".@.p", ".@.p", ".@.p"], ["l.i.", "s.t.i.l"], ["g.o.", "b.A.k"]];
+    function dead(burst, vol, pn) {
+      if (!ac) return; const say1 = (v, p, rate, wait) => throat(pick(DEAD), { pitch: 80, tract: 0.72 + Math.random() * 0.5, rough: 0.95, breath: 1.7, rate, rise: 0, hold: 0.45, gap: 0.05, vol: v * 0.6, pan: p, muffle: burst ? 8500 : 4200, whisper: true, dest: whisperIn, wait });
+      if (!burst) { say1(vol, pn, 0.55, 0); return; } const t = ac.currentTime + 0.01; for (const [p, k, w] of [[-0.9, 1, 0], [0.9, 1, 0.03], [pn, 0.9, 0.12], [-pn, 0.7, 0.4]]) say1(vol * 1.5 * k, p, 0.8, w); noise(whisperIn, t, 0.9, 0.5 * vol, "bandpass", 2900, 420, 1.1); noise(whisperIn, t, 0.25, 0.4 * vol, "highpass", 2400); tone(sfx, "sine", 74, t, 0.8, 0.5 * vol, { to: 31, pluck: true });
     }
     // Pots, doors, dogs, whistles: what a street sounds like when it has had enough of cats
     function ruckus(vol, pn) {
@@ -2009,7 +2041,7 @@
         case "deny": tone(sfx, "square", 110, t, 0.16, 0.06); break;
       }
     }
-    return { init, play, prepare, stone, fx, fxAt, voice, riddle, whisper, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, rid, deep: [!!deep.cata, !!deep.court, !!(deep.src.cataA || deep.src.cataB), !!deep.src.court], themes: [!!deep.cataA, !!deep.cataB, !!deep.src.cataA, !!deep.src.cataB], mix: Math.round(Math.max(0, mixB) * 100) / 100, mixTo: Math.round(mixTo * 100) / 100, gains: deep.vol.cataA || deep.vol.cataB ? [deep.src.cataA ? deep.vol.cataA.gain.value : 0, deep.src.cataB ? deep.vol.cataB.gain.value : 0] : [0, 0], cut: [deep.src.cataA ? deep.lp.cataA.frequency.value : 0, deep.src.cataB ? deep.lp.cataB.frequency.value : 0], drip: styxT, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
+    return { init, play, prepare, stone, sample, fx, fxAt, voice, riddle, whisper, dead, ruckus, glitch: doGlitch, fear(f) { fearTo = f; }, fury(f) { furyTo = f; }, mute() { on = !on; if (master) master.gain.setTargetAtTime(on ? 0.85 : 0, ac.currentTime, 0.05); return on; }, pause(p) { if (ac) p ? ac.suspend() : ac.resume(); }, get state() { return { on: !!ac, playing, step, below, rid, deep: [!!deep.cata, !!deep.court, !!(deep.src.cataA || deep.src.cataB), !!deep.src.court], themes: [!!deep.cataA, !!deep.cataB, !!deep.src.cataA, !!deep.src.cataB], mix: Math.round(Math.max(0, mixB) * 100) / 100, mixTo: Math.round(mixTo * 100) / 100, gains: deep.vol.cataA || deep.vol.cataB ? [deep.src.cataA ? deep.vol.cataA.gain.value : 0, deep.src.cataB ? deep.vol.cataB.gain.value : 0] : [0, 0], cut: [deep.src.cataA ? deep.lp.cataA.frequency.value : 0, deep.src.cataB ? deep.lp.cataB.frequency.value : 0], drip: styxT, fury, fear, zone: G.zone }; }, get ac() { return ac; } };
   })();
 
   // =====================================================================
@@ -2109,9 +2141,9 @@
     for (const f of folk) if (f.mad > 0 || f.join) calm(f, true); if (LV === 0) for (const k of catchers) { k.mode = "walk"; k.see = 0; k.wait = 0; k.lost = 0; k.hot = null; k.beat = null; k.cv = 0; k.tries = k.still = k.back = k.calm = 0; trail.length = 0; if (k.box ? Math.hypot(k.x - P.x, k.z - P.z) < 14 : Math.hypot(k.x - P.x, k.z - P.z) < 38) { let q = k.pts[Math.floor(k.pts.length / 2)]; if (!k.box) { let bs = -1; for (const p of k.land ? reach(k.y < -3 ? pass.down : passK, k.pts[0][0], k.pts[0][1], 16).filter(([i, j]) => i >= k.land[0] && j >= k.land[1] && i <= k.land[2] && j <= k.land[3]).map(([i, j]) => freeSpot(i * CS + 3.5, j * CS + 3.5, k.y)) : k.pts) { const c = Math.min(60, Math.hypot(p[0] - P.x, p[1] - P.z)) + Math.random() * 8; if (c > bs) { bs = c; q = p; } } } k.x = q[0]; k.z = q[1]; k.navT = 0; } }
   }
   function over() { G.mode = "over"; G.t = 0; Snd.fx("dead"); }
-  // ---- The save. Version 2 keeps only what changed, by name: soul lamps lit (the first one always is), meals eaten, hints read.
+  // ---- The save. Version 2 keeps only what changed, by name: soul lamps lit (the first one always is), meals eaten, hints read, graves opened, and how things stand with the cat in one of them.
   // The scenery is never saved; it is rebuilt from the map, the same every time
-  const store = () => save({ night: { v: 2, check: checks[G.check].id, lit: checks.filter((c, i) => i > 0 && c.lit).map((c) => c.id), meals: fish.filter((f) => f.got).map((f) => f.id), hints: hints.filter((h) => h.done).map((h) => h.id), lives: G.lives, clock: Math.round(G.clock) } });
+  const store = () => save({ night: { v: 2, check: checks[G.check].id, lit: checks.filter((c, i) => i > 0 && c.lit).map((c) => c.id), meals: fish.filter((f) => f.got).map((f) => f.id), hints: hints.filter((h) => h.done).map((h) => h.id), lives: G.lives, clock: Math.round(G.clock), graves: GRAVES.filter((g) => g.open && g.by).map((g) => g.id), tom: { seed: TOM.seed, told: TOM.told, st: TOM.st > 1 ? 3 : TOM.st } } });
   // Saves written before names existed list everything by position, in this order. Frozen: never change these lists
   const LEGACY = {
     lamps: ["lamp:the-cat-s-corner", "lamp:market-square", "lamp:st-mew-s", "lamp:blackwater-junction", "lamp:the-drowned-rat", "lamp:tanner-s-roof", "lamp:east-dock", "lamp:needle-lane", "lamp:the-landing", "lamp:the-painted-stair", "lamp:the-burial-walk", "lamp:the-round-court"],
@@ -2130,7 +2162,7 @@
     n = readSave(n); const has = (a, id) => !!(n && Array.isArray(a) && a.includes(id));
     fish.forEach((f, i) => { f.got = has(n && n.meals, f.id); f.k = f.got ? 1 : 0; if (f.got && !f.milk) { G.fish++; seatGhost(i); } }); checks.forEach((c, i) => { c.lit = i === 0 || has(n && n.lit, c.id); }); hints.forEach((h) => { h.done = has(n && n.hints, h.id); });
     if (n) { G.check = Math.max(0, checks.findIndex((c) => c.id === n.check)); G.lives = clamp(n.lives | 0, 1, 9); G.clock = +n.clock || 0; }
-    if (G.clock < 8) G.title = { a: "CHAPTER ONE", b: "OLD LONDON", t: 0 }; reseed(); populate(); respawn(); P.inv = 0; if (!n) store();
+    if (G.clock < 8) G.title = { a: "CHAPTER ONE", b: "OLD LONDON", t: 0 }; reseed(); const cat = n && n.tom, fixed = typeof location !== "undefined" && /[?&]seed=(\d+)/.exec(location.search); hideTom(cat && Number.isFinite(cat.seed) ? cat.seed : fixed ? +fixed[1] : G.seed, cat && cat.told, cat ? (cat.out ? 3 : cat.st | 0) : 0); layGraves(TOM.seed, n && n.graves); cinderReset(); populate(); respawn(); P.inv = 0; if (!n) store();
   }
   const parts = [], rnd = (a, b) => a + Math.random() * (b - a);
   function puff(x, y, z, n) { for (let i = 0; i < n; i++) parts.push({ x, y: y + 0.05, z, vx: rnd(-1, 1), vy: rnd(0.2, 0.8), vz: rnd(-1, 1), life: rnd(0.2, 0.45), c: UI.dim, g: 1 }); }
@@ -2444,13 +2476,13 @@
     if (LV === 0) for (const s of smokes) if ((s[0] - P.x) ** 2 + (s[2] - P.z) ** 2 < 500 && Math.random() < dt * 2.2) parts.push({ x: s[0], y: s[1], z: s[2], vx: rnd(0.2, 0.5) + windAt(), vy: rnd(0.5, 0.9), vz: rnd(-0.2, 0.2), life: 2, c: UI.dim, g: -0.1 });
     // No gate, no curtain: he walks down, and somewhere on the second step the one map hands him to the other. Both know the floor he stands on
     if (LV === 0) { if (doorOpen() && P.x < 19.1 && P.x > 14 && Math.abs(P.z - 49) < 2 && P.y < 1.5 && !P.dead) { useWorld(1); P.place = -1; G.zone = "cata"; area("THE CATACOMBS"); } }
-    else if (LV === CAT) { stepRiddler(dt); stepBusts(dt); const cd = Math.hypot(P.x - COURT.x, P.z - COURT.z); if (P.x > 19.8 && P.x < 34 && P.y > -1 && !P.dead) { stepBuild(LON, true); useWorld(0); area("OLD LONDON"); } else if (TEST_REGION && P.x > 168.2 && !P.dead) { stepBuild(TST, true); useWorld(TST); } else if (cd < 14.8) area("THE RIDDLER'S CHAMBER"); else if (G.lastArea === "OLD LONDON" || (G.lastArea === "THE RIDDLER'S CHAMBER" && cd > 30)) G.lastArea = "THE CATACOMBS"; }
+    else if (LV === CAT) { stepRiddler(dt); stepBusts(dt); stepCinder(dt); stepGraves(dt); const cd = Math.hypot(P.x - COURT.x, P.z - COURT.z); if (P.x > 19.8 && P.x < 34 && P.y > -1 && !P.dead) { stepBuild(LON, true); useWorld(0); area("OLD LONDON"); } else if (P.y < CF + 2 && hers(Math.floor(P.x / KS), Math.floor(P.z / KS))) area("CINDER'S ROOM"); else if (TEST_REGION && P.x > 168.2 && !P.dead) { stepBuild(TST, true); useWorld(TST); } else if (cd < 14.8) area("THE RIDDLER'S CHAMBER"); else if (G.lastArea === "OLD LONDON" || (G.lastArea === "CINDER'S ROOM" && Math.hypot(P.x - 56, P.z - 66.5) > 12) || (G.lastArea === "THE RIDDLER'S CHAMBER" && cd > 30)) G.lastArea = "THE CATACOMBS"; }
     else if (P.x < 167.8 && !P.dead) { stepBuild(CAT, true); useWorld(CAT); }       // the test vault: back through the gate
-    streamRegions();
+    if (LV === CAT) stepTom(dt); streamRegions();
   }
-  function sniffKey() { if (G.sniff <= 0 && !G.eat) { G.sniff = 1.7; Snd.fx("sniff"); } }
-  function meowKey() { if (G.zone === "cata") askRiddler(); for (const f of folk) if (f.kind !== "digger" && f.kind !== "sleeper" && !(f.mad > 0) && f.place >= 0 && Math.hypot(f.x - P.x, f.z - P.z) < 13 && R() < 0.16 * f.temper) { f.cool = 0; f.join = 0.3 + R(); f.gen = 0; }      // shouting at the door of a tavern is a fine way to empty it
-    Snd.fx("meow", [1, 1.45, 0.8][G.cat]); P.noise = 15; for (const s of strays) if (Math.hypot(s.x - P.x, s.z - P.z) < 16) s.ans = rnd(0.7, 1.5); }
+  function sniffKey() { if (G.grave && !G.eat) { openGrave(G.grave); return; } if (G.sniff <= 0 && !G.eat) { G.sniff = 1.7; Snd.fx("sniff"); } }
+  function meowKey() { const toTom = LV === CAT && TOM.st > 0 && Math.hypot(TOM.x - P.x, TOM.z - P.z) < (TOM.st === 1 ? 10 : 3.5); if (G.zone === "cata" && !(toTom && TOM.st > 1)) askRiddler(); for (const f of folk) if (f.kind !== "digger" && f.kind !== "sleeper" && !(f.mad > 0) && f.place >= 0 && Math.hypot(f.x - P.x, f.z - P.z) < 13 && R() < 0.16 * f.temper) { f.cool = 0; f.join = 0.3 + R(); f.gen = 0; }      // shouting at the door of a tavern is a fine way to empty it
+    Snd.fx("meow", [1, 1.45, 0.8][G.cat]); P.noise = 15; if (LV === CAT) { if (toTom) TOM.ans = 0.8; if (Math.hypot(cinder.x - P.x, cinder.z - P.z) < 6) cinder.heard += 8; } for (const s of strays) if (Math.hypot(s.x - P.x, s.z - P.z) < 16) s.ans = rnd(0.7, 1.5); }
 
   // ---------- Camera ----------
   const blocked = (x, y, z) => { for (const s of solidsAt(x, z)) if (x > s.x0 - 0.13 && x < s.x1 + 0.13 && z > s.z0 - 0.13 && z < s.z1 + 0.13 && y > s.y0 - 0.13 && y < topAt(s, clamp(x, s.x0, s.x1), clamp(z, s.z0, s.z1)) + 0.13) return true; return false; };
@@ -2512,7 +2544,7 @@
   const RIDDLES = ["I HAVE A BED AND NEVER SLEEP, A MOUTH AND NEVER EAT. YOU JUMPED ME ON YOUR WAY HERE.", "THE MORE OF ME THERE IS, THE LESS YOU SEE. YOU HAVE WORN ME ALL NIGHT, LITTLE COAT.", "FEED ME AND I LIVE. GIVE ME DRINK AND I DIE. A FEW OF ME HANG ON THE WALLS.", "I AM YOURS, YET EVERYONE ELSE USES ME MORE. ONCE IT WAS CALLED FROM A WARM WINDOW."],
     TEASE = ["I COUNTED YOUR WHISKERS. ONE IS MISSING. NO, I SHALL NOT SAY WHICH.", "ASK ME SOMETHING HARD. OR ASK ME SOMETHING SOFT. YOU ARE BOTH.", "I KNOW THE WAY OUT. I KNOW IT BY HEART. I HAVE NO HEART. WHAT A PITY.", "MEOW, HE SAYS. MEOW. A THOUSAND YEARS OF SILENCE FOR THAT."];
   const compass = (dx, dz) => { const a = Math.round(Math.atan2(dx, -dz) / 0.7854); return ["NORTH", "NORTH EAST", "EAST", "SOUTH EAST", "SOUTH", "SOUTH WEST", "WEST", "NORTH WEST"][((a % 8) + 8) % 8]; };
-  function ridSay(t, d) { say(t, d || 6.5); const n = clamp(Math.round(t.length / 5.5), 5, 14); RID.talk = Math.max(1.2, Snd.riddle("talk", n)); RID.state = "talk"; RID.t = 0; }
+  function ridSay(t, d) { say(t, d || 6.5); const n = clamp(Math.round(t.length / 5.5), 5, 14); RID.talk = Math.max(1.2, Snd.riddle("talk", n)); RID.state = "talk"; RID.t = 0; RID.asked = RIDDLES.includes(t); }
   function ridLaugh() { RID.state = "laugh"; RID.t = 0; RID.talk = Math.max(1.4, Snd.riddle("laugh")); }
   // He answers a meow. Sometimes usefully, never politely
   function askRiddler() {
@@ -2609,7 +2641,7 @@
   // Every material once, side by side, so the shader has met them all before the player does
   function swatches() {
     setCam(0, 0, 0, 0, 0, 205); faces.length = 1; zb.fill(0); ids.fill(0); polyMask = -1; lamps = halosL = [{ x: 0, y: 1, z: 2, c: [1, 0.5, 0.2], f: 1, k: 1 }, { x: 1, y: 0, z: 3, c: [0.2, 0.5, 1], f: 1, k: 2 }];
-    for (let m = 1; m < 37; m++) { polyWorld = m > 27 ? 1 : 0; const x = ((m - 1) % 6) - 3, y = Math.floor((m - 1) / 6) - 3; for (const [o, n] of [[0, [0, 0, -1]], [0.5, [0, 1, 0]]]) poly([[x + o, y * 0.6, 4], [x + o + 0.5, y * 0.6, 4], [x + o + 0.5, y * 0.6 + 0.6, 4.2], [x + o, y * 0.6 + 0.6, 4.2]], face(n, m, [0, 0], 1, 0, -2, 4, 4, 0.6, { h1: 0, h2: 3 })); }
+    for (let m = 1; m < 38; m++) { polyWorld = m > 27 ? 1 : 0; const x = ((m - 1) % 6) - 3, y = Math.floor((m - 1) / 6) - 3; for (const [o, n] of [[0, [0, 0, -1]], [0.5, [0, 1, 0]]]) poly([[x + o, y * 0.6, 4], [x + o + 0.5, y * 0.6, 4], [x + o + 0.5, y * 0.6 + 0.6, 4.2], [x + o, y * 0.6 + 0.6, 4.2]], face(n, m, [0, 0], 1, 0, -2, 4, 4, 0.6, { h1: 0, h2: 3 })); }
     polyWorld = 1; poly([[-7.5, -1.2, 1.6], [7.5, -1.2, 1.6], [7.5, -1.2, 16.5], [-7.5, -1.2, 16.5]], face([0, 1, 0], 35, [0, 9], 1, 0, -1.2, 4, 4, 0.6));     // the court's sigil, whole, near and far: every ring and line of it is met here
     polyWorld = 0; shadeStreet([0, 9, 0]);
   }
@@ -2960,6 +2992,663 @@
     }
   }
 
+  // =====================================================================
+  //  CINDER'S THROAT. Nothing is recorded: a glottis, five moving resonances of a mouth, breath, and damage. Worked out
+  //  in a second thread, like the deep music, and kept as short buffers. Self-contained (it is sent to a worker as text)
+  //    a score is a list of [phone, seconds, pitch in Hz, loudness, breath 0..1, damage 0..1]; ["#"] marks where a line of words begins
+  // =====================================================================
+  function cinderKit() {
+    const V = { a: [830, 1260, 2820], A: [860, 1950, 2850], e: [600, 2150, 2900], i: [330, 2650, 3250], o: [560, 940, 2700], O: [640, 1050, 2750], u: [370, 900, 2600], "@": [600, 1400, 2750], r: [450, 1300, 1720], l: [380, 1150, 2850], w: [330, 700, 2400], y: [300, 2500, 3200], m: [270, 1000, 2250], n: [290, 1600, 2600] };
+    const F = { s: [7200, 0.5, 0.11], z: [6400, 0.3, 0.08, 1], sh: [3300, 0.7, 0.13], ch: [3500, 0.9, 0.1, 0, 1], f: [6000, 0.2, 0.09], v: [4200, 0.12, 0.06, 1], dh: [4800, 0.14, 0.05, 1], th: [5600, 0.22, 0.1], t: [4600, 0.8, 0.03, 0, 1], k: [2300, 0.9, 0.04, 0, 1], g: [1900, 0.5, 0.025, 1, 1], d: [3800, 0.45, 0.02, 1, 1], b: [700, 0.5, 0.02, 1, 1], p: [1100, 0.7, 0.03, 0, 1] };
+    const rnd = (s) => () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const HOP = 32;
+    // One throat singing one score. o: pm pitch x, fm mouth size x, breath, voice, rough, drive, vib, creak (pulses a second), seed
+    function sing(score, sr, o) {
+      const R = rnd(o.seed || 1); let tot = 0.12; for (const q of score) tot += q[1]; const n = Math.ceil((tot + 0.25) * sr), nc = Math.ceil(n / HOP) + 2, tr = Array.from({ length: 10 }, () => new Float32Array(nc)); let c = 0, last = V["@"], lp = 220;
+      const put = (k, f, p0, p1, a, br, ro, fa, ff) => { const e = Math.min(nc, c + Math.max(1, Math.round((k * sr) / HOP))), s = c; for (; c < e; c++) { const u = (c - s) / Math.max(1, e - s); tr[0][c] = p0 + (p1 - p0) * u; tr[1][c] = a; tr[2][c] = br; tr[3][c] = ro; tr[4][c] = f[0]; tr[5][c] = f[1]; tr[6][c] = f[2]; tr[7][c] = fa; tr[8][c] = ff; } };
+      put(0.04, last, lp, lp, 0, 0, 0, 0, 3000);
+      score.forEach((q, i) => { const [ph, d, p, a = 1, br = 0, ro = 0] = q, nx = score[i + 1], next = nx && V[nx[0]] ? V[nx[0]] : last;
+        if (ph === "_") { put(d, last, lp, p || lp, 0, 0, 0, 0, 3000); if (p) lp = p; }
+        else if (ph === "h") put(d, next, lp, p, 0, a * 0.8, 0, 0, 3000);
+        else if (ph === "in") { const e = d / 5; for (let k = 0; k < 5; k++) put(e, [500 + k * 90, 1500 + k * 170, 2700], p, p, 0.02 * a, a * (0.25 + k * 0.17), 0.8, a * 0.05 * k, 2600 + k * 500); }      // a breath drawn in, sharper toward its end
+        else if (F[ph]) { const x = F[ph]; if (x[4]) put(0.035, last, lp, lp, x[3] ? 0.12 : 0, 0, 0, 0, x[0]); put(Math.max(d, x[2]), next, lp, p, x[3] ? 0.3 * a : 0, 0.05, ro, x[1] * a, x[0]); }
+        else { put(d, V[ph], lp, p, a * (ph === "m" || ph === "n" ? 0.55 : ph === "l" || ph === "r" || ph === "w" ? 0.75 : 1), br, ro, 0, 3000); last = V[ph]; }
+        if (p) lp = p; });
+      while (c < nc) { put((HOP * 1.01) / sr, last, lp, lp, 0, 0, 0, 0, 3000); }
+      // muscles are slow: every curve is eased
+      const ease = (T, ms) => { const k = 1 - Math.exp(-HOP / ((ms / 1000) * sr)); let y = T[0]; for (let i = 0; i < nc; i++) { y += (T[i] - y) * k; T[i] = y; } y = T[nc - 1]; }; ease(tr[0], 26); ease(tr[1], 14); ease(tr[2], 22); ease(tr[3], 40); for (const k of [4, 5, 6]) ease(tr[k], 24); ease(tr[7], 6);
+      const out = new Float32Array(n), B = [90, 120, 170, 260, 380], y1 = new Float64Array(6), y2 = new Float64Array(6), A = new Float64Array(6), C1 = new Float64Array(6), C2 = new Float64Array(6); let phs = 0, jit = 0, shim = 1, cyc = 0, g0 = 0, lpN = 0, cr = 0, wob = 0, wobT = 0, slow = 0; const TAU = Math.PI * 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i / HOP) | 0, t = i / sr;
+        if (i % HOP === 0) { wobT += (R() * 2 - 1 - wobT) * 0.05; wob += (wobT - wob) * 0.1; slow = tr[0][j] * o.pm * (1 + wob * 0.05 + (o.vib || 0) * Math.sin(TAU * 5.3 * t + Math.sin(t * 2.1)) * Math.min(1, tr[1][j] * 1.4)); const f = [Math.max(tr[4][j] * o.fm, Math.min(slow * 1.04, 1500)), tr[5][j] * o.fm, tr[6][j] * o.fm, 3900 * o.fm, 4900 * o.fm, tr[8][j]]; if (f[1] < f[0] * 1.15) f[1] = f[0] * 1.15; for (let k = 0; k < 6; k++) { const bw = k === 5 ? f[5] * 0.28 : B[k] * (1 + tr[2][j] * 0.5), r = Math.exp((-Math.PI * bw) / sr); C2[k] = -r * r; C1[k] = 2 * r * Math.cos((TAU * Math.min(f[k], sr * 0.46)) / sr); A[k] = 1 - C1[k] - C2[k]; } }
+        const am = tr[1][j], ro = Math.min(1, tr[3][j] + (o.rough || 0)), br = tr[2][j] + (o.breath || 0) * (am + tr[2][j] * 0.3);
+        phs += (slow * (1 + jit)) / sr; if (phs >= 1) { phs -= 1; cyc++; jit = (R() * 2 - 1) * (0.006 + ro * 0.05); shim = 1 - ro * (cyc & 1 ? 0.5 : 0) - R() * (0.04 + ro * 0.4) - (cyc % 3 === 0 ? ro * 0.25 : 0); }
+        const oq = 0.46 - ro * 0.12, cq = 0.14, g = phs < oq ? 0.5 * (1 - Math.cos((Math.PI * phs) / oq)) : phs < oq + cq ? Math.cos(((phs - oq) / cq) * Math.PI * 0.5) : 0; const dg = (g - g0) * (sr / (slow + 80)) * 0.33; g0 = g;
+        const w = R() * 2 - 1; lpN += (w - lpN) * 0.55; let x = dg * am * Math.max(0.05, shim) * (o.voice === undefined ? 1 : o.voice) + lpN * br * (0.35 + g * 0.5) * 0.55;
+        if (o.creak) { cr += (o.creak * (1 + wob)) / sr; if (cr >= 1) { cr -= 1; cr -= R() * 0.35; x += (am * 0.9 + tr[2][j] * 0.5) * 1.6; } }
+        for (let k = 0; k < 5; k++) { const y = A[k] * x + C1[k] * y1[k] + C2[k] * y2[k]; y2[k] = y1[k]; y1[k] = y; x = y; }
+        const fr = A[5] * w * tr[7][j] + C1[5] * y1[5] + C2[5] * y2[5]; y2[5] = y1[5]; y1[5] = fr; x = x * 1.0 + fr * 3.2 * (A[5] > 0 ? 1 : 0) * 0.16;
+        const dr = 1 + (o.drive || 0) * (0.4 + ro); out[i] = Math.tanh(x * 1.7 * dr) / Math.pow(dr, 0.55);
+      }
+      return out;
+    }
+    // The hall she carries with her: eight crossing delays that lose their highs
+    function hall(l, r, sr, wet, size, dark) {
+      const D = [1423, 1871, 2311, 2789, 3307, 3851, 4421, 5003].map((d) => Math.round((d * size * sr) / 32000)), L = D.map((d) => new Float32Array(d)), P = D.map(() => 0), z = new Float64Array(8), n = l.length, fb = 0.83;
+      for (let i = 0; i < n; i++) { let s = 0; const q = []; for (let k = 0; k < 8; k++) { z[k] += (L[k][P[k]] - z[k]) * dark; q[k] = z[k]; s += z[k]; } s *= 0.25; for (let k = 0; k < 8; k++) { L[k][P[k]] = (q[k] - s) * fb + (k & 1 ? r[i] : l[i]) * 0.35; if (++P[k] >= D[k]) P[k] = 0; } l[i] = l[i] * (1 - wet * 0.35) + (q[0] - q[2] + q[4] - q[6]) * wet; r[i] = r[i] * (1 - wet * 0.35) + (q[1] - q[3] + q[5] - q[7]) * wet; }
+    }
+    // Each layer is its own take: its own breath and its own timing. The last entry says how loud it is when she [weeps or sings, speaks].
+    // In front a real woman, close and dry; breath at both ears; herself again, late; and under it the fire
+    //   layers: [pm, fm, breath, voice, rough, drive, creak, delay in s, gain, pan, backwards, looseness, [sings, speaks]]
+    const Q = { base: 0.86, vib: 0.019, wet: 0.42, size: 1.25, dark: 0.42, fire: [0.05, 0.05, 0.09], layers: [[1, 1.03, 0.16, 1, 0.07, 0.25, 0, 0, 1, 0, 0, 0, [1, 1, 0.9]], [1.004, 1.05, 1.0, 0, 0, 0, 0, 0.012, 0.42, -0.85, 0, 0.012, [0.8, 1, 0.5]], [0.997, 1.0, 1.0, 0, 0, 0, 0, 0.034, 0.36, 0.85, 0, 0.02, [0.8, 1, 0.5]], [1.009, 0.98, 0.3, 0.9, 0.12, 0.1, 0, 0.07, 0.42, 0.45, 0, 0.035, [1, 0.6, 0.8]], [0.7492, 0.95, 0.35, 0.9, 0.05, 0, 0, 0.12, 0.3, -0.5, 0, 0.04, [1, 0.12, 0.35]], [0.5, 0.86, 0.3, 1, 0.5, 1.0, 0, 0.045, 0.34, 0.1, 0, 0.02, [0.25, 0.75, 0.8]], [1.4983, 1.12, 0.5, 0.6, 0, 0, 0, 0.16, 0.16, -0.3, 0, 0.05, [0.8, 0, 0.7]], [1, 1.06, 1.1, 0.2, 0, 0, 0, 0, 0.3, 0.3, 1, 0, [0.5, 0.6, 0.6]]] };
+    // ---- Scores
+    const say = (w, p, k = 1, a = 0.9, br = 0.1, ro = 0.15) => { const s = [], ph = w.split(" "), m = ph.length; ph.forEach((q, i) => { if (q === "_") { s.push(["_", 0.09 * k]); return; } const long = q.endsWith(":"), x = long ? q.slice(0, -1) : q, u = i / m, f = p * (1 + 0.16 * Math.sin(u * 5.2 + 0.4) - u * 0.16); s.push([x, F[x] ? F[x][2] : x === "h" ? 0.08 : (long ? 0.34 : 0.095) * k, f, a, br, ro]); }); return s; };
+    const sob = (p, n, a = 0.7) => { const s = []; for (let i = 0; i < n; i++) s.push(["h", 0.05, p * 1.2, a * 0.7], ["@", 0.1 + i * 0.01, p * (1.18 - i * 0.05), a * (1 - i * 0.12), 0.4, 0.35], ["_", 0.06 + i * 0.012, p]); return s; };
+    const LUL = [[293.7, 0.62], [349.2, 0.3], [329.6, 0.34], [293.7, 0.66], [440, 0.72], [392, 0.32], [349.2, 0.34], [329.6, 0.9], [277.2, 0.6], [329.6, 0.32], [293.7, 1.3]];       // eleven notes of a cradle song in D minor, the key of the whole game
+    // Grown voices weep lower, longer, and stop to swallow
+    const weep1 = (p, a = 0.7) => [["in", 0.42, p * 0.85, 0.45], ["@", 0.3, p * 1.06, a, 0.22, 0.12], ["O", 0.5, p * 1.12, a, 0.18, 0.06], ["@", 0.32, p * 0.92, a * 0.6, 0.4, 0.25], ["_", 0.14, p]];
+    const hum = (cr) => { const s = [["in", 0.3, 240, 0.25]]; LUL.forEach(([p, d], i) => { const e = i >= 8 ? cr : 0.02; s.push(["n", 0.05, p * 0.97, 0.45, 0.15], [i % 4 === 1 ? "u" : "m", d * 0.95, p, 0.9, 0.14, e], [i % 4 === 1 ? "u" : "m", d * 0.25, p * (i === 10 ? 0.84 : 0.995), 0.5, 0.35, e]); if (i === 3 || i === 7) s.push(["_", 0.12, p], ["in", 0.34, 240, 0.3]); }); return s.concat([["_", 0.2, 280]], sob(270, 3, 0.45)); };
+    const gig = (p, n, a = 0.7) => { const s = [["in", 0.16, 380, 0.3]]; for (let i = 0; i < n; i++) s.push(["h", 0.05, p, a * 0.5], ["@", 0.085, p * (1.12 - Math.abs(i - n * 0.35) * 0.045), a * (1 - (i / n) * 0.45), 0.25, 0.06], ["_", 0.035, p * 0.96]); return s; };
+    const rest = (d, p = 300) => ["_", d, p], M = ["#"];
+    // Talk that is half a song: every piece of a sentence sits on its own step
+    const talk = (parts, k = 1.12) => parts.flatMap(([w, p, j = 1, gap = 0.1]) => [...say(w, p, k * j, 0.95, 0.16, 0.05), rest(gap, p)]);
+    // Words on notes. One entry a syllable: [pitch, beats, phones]. Consonants take what they need, the vowel keeps the rest of the beat
+    const D = 293.7, E = 329.6, Fn = 349.2, Gn = 392, A = 440, Bb = 466.2, C = 523.3, D5 = 587.3, Cs = 277.2;
+    const words = (beat, list, br = 0.12) => list.flatMap(([p, b, w]) => { const q = w.split(" "), open = (x) => V[x] && !"rlwymn".includes(x), need = q.reduce((s, x) => s + (open(x) ? 0 : F[x] ? Math.max(0.02, F[x][2]) + (F[x][4] ? 0.035 : 0) : 0.055), 0), n = q.filter(open).length || 1, room = Math.max(0.1, beat * b - need); let v = 0; return q.map((x) => { if (!open(x)) return [x, F[x] ? F[x][2] : 0.055, p, 0.75, br]; const s = n === 1 ? 1 : v++ ? 0.32 : 0.68; return [x, room * s, p, 0.92, br, 0.03]; }); });
+    const SCORES = {
+      // the three she came with. n: the number their small accidents grow from. Do not touch it, or she will never sing them quite this way again
+      weep: { n: 6, kind: 0, s: () => [...weep1(300), ...say("sh: _ sh: _ sh:", 290, 1.5, 0.6, 0.7, 0), ["_", 0.2, 280], ...say("s l i: p _ n a: u", 276, 1.9, 0.7, 0.3, 0.06), ...sob(262, 3, 0.45)] },
+      hum: { n: 6, kind: 0, sung: true, s: () => hum(0.2) },
+      croon: { n: 6, kind: 0, s: () => [["in", 0.5, 240, 0.4], ["u", 0.6, 262, 0.5, 0.25], ["o", 0.9, 392, 0.85, 0.16, 0.03], ["a", 1.1, 466, 0.95, 0.13, 0.08], ["o", 0.8, 440, 0.8, 0.16, 0.12], ["o", 0.9, 330, 0.65, 0.25, 0.1], ["u", 1.0, 247, 0.4, 0.4, 0.15], ...sob(260, 2, 0.4)] },
+      // ---- songs with words
+      lull: { n: 9, kind: 0, sung: true, s: () => { const L = [["s l i: p", "l i", "t l", "e m", "b @ r", "dh @", "n a i t", "i z", "w O: m", "i", "n @ f"], ["h @ sh", "l i", "t l", "e m", "b @ r", "dh @", "d a k", "i z", "d i: p", "@ n d", "s O f t"]]; return L.flatMap((l) => [M, ...words(1.15, l.map((w, i) => [LUL[i][0], LUL[i][1], w.replace(/:/g, "")]), 0.2), ["in", 0.4, 240, 0.25]]); } },
+      stones: { n: 11, kind: 0, sung: true, s: () => [...gig(420, 3, 0.5), M, ...words(0.215, [[D, 1, "w @ n"], [D, 1, "f o"], [E, 1, "dh @"], [Fn, 2, "k A n"], [Fn, 1, "d l"], [A, 1, "t u"], [Gn, 1, "f o"], [Fn, 1, "dh @"], [E, 3, "s t o u n"]]), M, ...words(0.215, [[D, 1, "th r i"], [D, 1, "f o"], [E, 1, "dh @"], [Fn, 1, "l i"], [Fn, 1, "t l"], [Gn, 1, "w @ n"], [A, 1, "s l i"], [Gn, 1, "p i n"], [Fn, 1, "@"], [D, 3, "l o u n"]]), ["in", 0.22, 260, 0.3],
+        M, ...words(0.215, [[A, 1, "f o"], [A, 1, "f o"], [Bb, 1, "dh @"], [A, 2, "e m"], [Gn, 1, "b @"], [Fn, 1, "f a i v"], [Gn, 1, "f o"], [A, 1, "dh @"], [E, 3, "k o u l"]]), M, ...words(0.215, [[Fn, 1, "s i k s"], [E, 1, "f o"], [D, 1, "dh @"], [Fn, 1, "b l A k"], [E, 1, "k A t"], [D, 1, "h u"], [Cs, 1, "k r O l d"], [D, 1, "d a u n"], [E, 1, "@"], [D, 3.4, "h o u l"]]), rest(0.12), ...gig(440, 5, 0.6)] },
+      ashes: { n: 12, kind: 0, sung: true, s: () => [["in", 0.3, 250, 0.3], M, ...words(0.31, [[A, 2, "r a u n d"], [Gn, 1, "A n"], [A, 2, "r a u n d"], [Gn, 1, "dh i"], [Fn, 2, "e m"], [E, 1, "b @ z"], [D, 3, "g o u"]]), M, ...words(0.31, [[Fn, 2, "s O f t"], [E, 1, "A z"], [Fn, 2, "f e"], [Gn, 1, "dh @ z"], [A, 2, "g r e i"], [Gn, 1, "A z"], [A, 3, "s n o u"]]), ["in", 0.3, 250, 0.3],
+        M, ...words(0.31, [[D5, 2, "r a u n d"], [C, 1, "A n"], [Bb, 2, "r a u n d"], [A, 1, "A n"], [Gn, 2, "d a u n"], [Fn, 1, "dh e i"], [E, 3, "f O l"]]), M, ...words(0.31, [[Fn, 3, "h @ sh"], [E, 1, "m a i"], [Fn, 1, "l i"], [Gn, 1, "t l"], [A, 3, "w @ n"], [E, 1.5, "dh A t"], [Cs, 1.5, "i z"], [D, 4, "O l"]], 0.2)] },
+      puss: { n: 13, kind: 0, sung: true, s: () => [["in", 0.25, 260, 0.3], M, ...words(0.27, [[D, 2, "b l A k"], [A, 1, "k A t"], [D, 2, "b l A k"], [A, 1, "k A t"], [Bb, 1, "w e"], [A, 1, "d u"], [Gn, 1, "y u"], [A, 3, "l a i"]]), M, ...words(0.27, [[A, 1, "@ n"], [Gn, 1, "d @"], [Fn, 1, "dh @"], [Gn, 1, "l i d"], [Fn, 1, "w e"], [E, 1, "dh @"], [Fn, 2, "d e d"], [E, 1, "g o u"], [D, 3, "b a i"]]), ["in", 0.28, 260, 0.3],
+        M, ...words(0.27, [[D, 2, "b l A k"], [A, 1, "k A t"], [D, 2, "b l A k"], [A, 1, "k A t"], [Bb, 1, "w O t"], [A, 1, "d u"], [Gn, 1, "y u"], [C, 3, "d r i m"]]), M, ...words(0.27, [[Bb, 1, "m i l k"], [A, 1, "A n"], [Gn, 1, "@"], [A, 1, "m u n"], [Gn, 1, "A n"], [Fn, 1, "@"], [E, 2, "s i l"], [Cs, 1, "v @"], [D, 4, "s t r i m"]], 0.18)] },
+      // ---- talk, mostly to herself
+      greet: { n: 14, kind: 1, s: () => [["in", 0.3, 280, 0.6], M, ...talk([["o: u", 470, 1.2, 0.25], ["@ _ l i: t l _ w @ n", 392], ["w i th _ f o: _ f i: t", 440, 1, 0.2]]), ...gig(430, 4), rest(0.2), M, ...talk([["s i: t", 440, 1, 0.12], ["s i: t", 392, 1, 0.2], ["y u _ a _ dh @ s t _ i n _ t a: i m", 350], ["f o _ e v r i: th i n", 392]])] },
+      caps: { n: 15, kind: 1, s: () => [["in", 0.25, 260, 0.4], M, ...talk([["dh @ _ t o: u d s t u: l z", 350], ["t O: k _ @ b a: u t _ m i:", 415], ["w e n _ a i _ s l i: p", 350, 1, 0.45]]), M, ...talk([["s o: u _ a i _ d u _ n O t _ s l i: p", 330, 1.1, 0.25], ["dh A t _ t i: ch @ z _ dh e m", 392]]), ...gig(400, 4)] },
+      queen: { n: 16, kind: 1, s: () => [["in", 0.25, 280, 0.4], M, ...talk([["a i _ A m _ dh @ _ k w i: n", 440], ["@ v _ dh i s _ r u: m", 370, 1.1, 0.4]]), M, ...talk([["dh A t _ i z _ w a: i", 370], ["n o: u b O d i: _ e l s", 415], ["i z _ i: n _ i t", 311, 1.1]])] },
+      skulls: { n: 17, kind: 1, s: () => [["in", 0.25, 260, 0.4], M, ...talk([["dh @ _ s k @ l z", 370], ["a _ s @ ch _ g u: d _ l i: s n @ z", 415, 1, 0.4]]), M, ...talk([["dh e i _ n e v @ _ i n t @ r @: p t", 370, 1, 0.35], ["n O t _ w @: n s", 311, 1.2]])] },
+      clock: { n: 18, kind: 1, s: () => [["in", 0.25, 270, 0.4], M, ...talk([["dh @ _ k l O k _ s e: z", 392], ["i t _ i z _ s @ p @ _ t a: i m", 440, 1, 0.4]]), M, ...talk([["i t _ h A z _ s e d _ s o:", 350], ["f o _ @ _ h @ n d r i d _ y i: r z", 392, 1, 0.4], ["a i _ A m _ s o: _ f u: l", 311, 1.15]])] },
+      count: { n: 19, kind: 1, s: () => [["in", 0.3, 260, 0.5], M, ...talk([["w @: n", 350, 1.2, 0.55], ["t u:", 370, 1.2, 0.55], ["th r i:", 392, 1.2, 0.55], ["f o:", 415, 1.2, 0.6]]), M, ...talk([["r e d i: _ o _ n O: t", 440, 1, 0.12], ["h i: r _ a i _ k @: m", 494, 1.15]])] },
+      nobody: { n: 20, kind: 1, s: () => [M, ...talk([["n o: u b O d i:", 330, 1.1, 0.35], ["a i _ w i: n _ @ g e: n", 415]]), ...gig(430, 6)] },
+      // ---- what she knows about the cat
+      stray: { n: 21, kind: 1, s: () => [["in", 0.4, 260, 0.6], M, ...talk([["dh e _ w O z _ @ _ b l A k _ s t r e: i", 370, 1.1, 0.35], ["w i _ p l e: i d _ i n _ dh @ _ g r e: i v z", 392], ["h i: _ A n _ a: i", 330, 1.1, 0.5]]), M, ...talk([["h i: _ h i: d", 392, 1.1, 0.35], ["a i _ k a u n t i d _ t u _ @ _ h @: n d r i d", 415, 1, 0.45], ["h i _ n e v @ _ k e: i m _ a: u t", 294, 1.3]])] },
+      peer: { n: 22, kind: 1, s: () => [M, ...talk([["p u: s", 440, 1.2, 0.4], ["p u: s _ p u: s", 494, 1.1, 0.9]]), M, ...talk([["n o: u", 311, 1.2, 0.3], ["o: u n l i: _ b o: u n z _ i n _ dh i s _ w @ n", 330]])] },
+      lid: { n: 23, kind: 1, s: () => [["in", 0.3, 260, 0.5], M, ...talk([["h i: _ p u: l z _ dh @ _ l i: d _ sh @ t", 392, 1, 0.3], ["h i: _ s e z _ dh @ _ d r A: f t _ t i: k l z", 350, 1.05, 0.45]]), M, ...talk([["t r a: i _ dh @ _ b e: d z", 392, 1, 0.2], ["w @ n _ b a i _ w @ n", 350, 1.1, 0.35], ["h i: _ k a u n t s _ dh A t _ @ z _ p l e: i i n", 415, 1]]), ...gig(420, 3)] },
+      east: { n: 24, kind: 1, s: () => [["in", 0.35, 260, 0.6], M, ...talk([["a i _ h @ d _ h i m _ p @: r _ l A s t _ n a: i t", 370, 1.05, 0.4]]), M, ...talk([["i: s t", 415, 1.4, 0.3], ["dh @ _ b i: g _ k o: l d _ r u: m", 350], ["w i th _ dh @ _ m e n i: _ b e: d z", 330]])] },
+      south: { n: 25, kind: 1, s: () => [["in", 0.35, 260, 0.6], M, ...talk([["h i: _ i z _ n O t _ f a:", 392, 1.1, 0.4]]), M, ...talk([["s a: u th", 415, 1.3, 0.3], ["w e _ dh @ _ r u: m _ i z _ s m O: l", 350], ["A n _ dh @ _ b e: d z _ s t A n d _ k l o: s", 330]])] },
+      deep: { n: 26, kind: 1, s: () => [["in", 0.35, 260, 0.6], M, ...talk([["h i: _ w e n t _ @ _ l O n _ w e: i _ O: f", 350, 1.1, 0.4]]), M, ...talk([["s a: u th _ A n _ i: s t", 415, 1.15, 0.3], ["p A s t _ dh @ _ s t o: n _ f e: i s i z", 340]])] },
+      stair: { n: 27, kind: 1, s: () => [["in", 0.35, 260, 0.6], M, ...talk([["h i: _ l a: i k s _ dh @ _ p e: i n t i d _ s t e: r", 370, 1.05, 0.4]]), M, ...talk([["f a: _ s a: u th", 392, 1.2, 0.3], ["o: u n l i: _ t u: _ b e: d z _ dh e", 330]])] },
+      found: { n: 28, kind: 1, s: () => [["in", 0.25, 320, 0.8], M, ...talk([["dh e: _ y u: _ a:", 494, 1.1, 0.25], ["y u: _ h i: d _ t u: _ w e: l", 415, 1, 0.2]]), ...gig(440, 5), rest(0.3), M, ...talk([["t e: i k _ h i m _ t u _ dh @ _ s k @: l", 370, 1, 0.15], ["dh A t _ t O: k s", 415, 1.1, 0.35], ["h i: _ l @ v z _ @ _ r i: d l", 392]])] },
+      bye: { n: 29, kind: 1, s: () => [["in", 0.4, 250, 0.6], M, ...talk([["h i: _ i z _ w i th _ dh @ _ s k @: l", 415, 1.1, 0.35], ["g u: d", 330, 1.2, 0.3], ["h i: _ O: l w e z _ g e s i z _ f i: sh", 370, 1, 0.5]]), M, ...talk([["dh e i _ w i l _ b o: u th _ w i: n", 350, 1.1, 0.35], ["a: i _ l e t _ dh e m", 311, 1.2]])] },
+    };
+    // how long a score takes, and when each of its lines begins
+    const span = (q) => (F[q[0]] ? Math.max(q[1], F[q[0]][2]) + (F[q[0]][4] ? 0.035 : 0) : q[1] || 0);
+    // One finished sound, in stereo; with it the moments its lines begin, and how wide the mouth is, thirty times a second
+    function make(name, sr) {
+      const I = SCORES[name], raw = I.s(), sung = !!I.sung, kind = I.kind, low = sung ? 1 : Q.base, tail = 0.9 + Q.wet, cues = []; let at = 0.04; for (const q of raw) if (q[0] === "#") cues.push(at); else at += span(q); const sc = raw.filter((q) => q[0] !== "#"), W5 = 5; let len = 0.5; for (const q of sc) len += Math.max(q[1], 0.02) + 0.06; let n = Math.ceil((len + tail) * sr); if (I.n > 6) n = Math.min(n, Math.ceil((at + tail + 0.6) * sr)); const l = new Float32Array(n), r = new Float32Array(n);
+      Q.layers.forEach((y, k) => { const lk = y[12][kind]; if (lk <= 0) return; let sc1 = sc; if (y[11]) { const R9 = rnd(91 + k * 13 + W5); let dr = 1; sc1 = sc.map((q) => { dr = 1 + (R9() * 2 - 1) * y[11] * 3; const z = q.slice(); z[1] = q[1] * dr; if (z[2]) z[2] *= 1 + (R9() * 2 - 1) * y[11] * 0.18; return z; }); } let v = sing(sc1, sr, { pm: y[0] * low, fm: y[1], breath: y[2], voice: y[3], rough: y[4] * (sung ? 0.35 : 1), drive: y[5], creak: y[6], vib: Q.vib * (sung ? 0.7 : 1), seed: 11 + k * 7 + W5 * 101 + I.n * 13 }), off = Math.round(y[7] * sr); if (y[10]) { v = v.slice(); const e = Math.round(0.35 * sr), o2 = new Float32Array(v.length); for (let i = e; i < v.length; i++) o2[i - e] = v[i] * 0.8; for (let i = 0; i < v.length; i++) v[i] = v[i] * 0.6 + o2[i] * 0.6; }
+        const gl = lk * y[8] * Math.sqrt((1 - y[9]) / 2) * 1.41, gr = lk * y[8] * Math.sqrt((1 + y[9]) / 2) * 1.41; for (let i = 0; i < v.length && i + off < n; i++) { l[i + off] += v[i] * gl; r[i + off] += v[i] * gr; } });
+      const hop = Math.floor(sr / 30), mouth = new Float32Array(Math.ceil(n / hop)); let mk = 1e-6; for (let i = 0; i < mouth.length; i++) { let e = 0; for (let j = i * hop; j < Math.min(n, (i + 1) * hop); j += 3) e += l[j] * l[j]; mouth[i] = Math.sqrt((e * 3) / hop); if (mouth[i] > mk) mk = mouth[i]; } for (let i = 0; i < mouth.length; i++) mouth[i] /= mk;
+      { const R9 = rnd(5 + W5 * 7 + I.n), g = Q.fire[kind]; let lo = 0, en = 0; const pops = []; for (let i = 0; i < n; i++) { en += (Math.abs(l[i]) - en) * 0.0009; lo += ((R9() * 2 - 1) - lo) * 0.035; const f = lo * g * (0.5 + Math.min(1.6, en * 7)) * 1.6; l[i] += f; r[i] += f * 0.92; if (R9() < 13 / sr) pops.push([i, 900 + R9() * 3800, 0.2 + R9() * 0.8, R9() * 2 - 1]); } for (const [s, fq, a, pn] of pops) for (let i = 0; i < 0.03 * sr && s + i < n; i++) { const q = Math.sin((6.28318 * fq * i) / sr) * Math.exp(-i / (0.0035 * sr)) * a * g * 1.8; l[s + i] += q * (1 - pn * 0.7); r[s + i] += q * (1 + pn * 0.7); } }      // the fire breathes and cracks along with her
+      hall(l, r, sr, Q.wet, Q.size, Q.dark); let pk = 0, e = 0, m = 0; let hl = 0, hr = 0, pl = 0, pr = 0; for (let i = 0; i < n; i++) { hl = 0.985 * (hl + l[i] - pl); pl = l[i]; l[i] = hl; hr = 0.985 * (hr + r[i] - pr); pr = r[i]; r[i] = hr; const a = Math.max(Math.abs(hl), Math.abs(hr)); if (a > pk) pk = a; if (a > 0.02) { e += hl * hl + hr * hr; m += 2; } }
+      const g = Math.min(0.92 / pk, 0.2 / Math.sqrt(e / Math.max(1, m))), f = Math.round(0.25 * sr); for (let i = 0; i < n; i++) { const k = i > n - f ? (n - i) / f : 1; l[i] *= g * k; r[i] *= g * k; } return { l, r, cues, mouth, words: at };
+    }
+    return { make, names: Object.keys(SCORES) };
+  }
+  // =====================================================================
+  //  CINDER. Half of her went into the fire after it. She carries what she brought out, and has never once put it down.
+  //  That was long ago. These days she hurts nobody: she plays, by herself, in a room from a picture book that has been left in
+  //  the wet, and sings whatever comes to her. Round forms, light carried across them, and hardly any light of her own: what is
+  //  orange is hair, eyes, and what still burns. The look (ember eyes, red hair) is after "Twisted Innocence" by bioinfolucas
+  //  (meshy.ai, CC0). Mesh, skins, movement and voice are our own.
+  // =====================================================================
+  // ---- Poses: where hands, feet, hips and head want to be. Everything between them is worked out. Any two can be mixed
+  const WP0 = { pel: [0, 0.93, 0], pr: [0, 0, 0], sp: [0, 0, 0], ch: [0, 0, 0], nk: [0, 0, 0], hd: [0, 0, 0], hR: [0.3, 0.78, 0.1], hL: [-0.3, 0.78, 0.1], eR: [0.5, -0.2, -1], eL: [-0.5, -0.2, -1], fR: [0.1, 0.07, 0], fL: [-0.1, 0.07, 0], kR: [0.15, 0, 1], kL: [-0.15, 0, 1], jaw: [0], eye: [0], grip: [0.35, 0.35], flow: [0, 0, 0], lift: [0] };
+  const wpose = (o) => Object.assign({}, WP0, o);
+  function wmix(a, b, k) { if (k <= 0) return a; if (k >= 1) return b; const o = {}; for (const q in a) o[q] = a[q].map((v, i) => v + (b[q][i] - v) * k); return o; }
+  const S1 = Math.sin;
+  // ---- Bones from a pose. A bone is a place and three directions; its own "down" runs along the limb
+  const vadd = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const bpt = (b, x, y, z) => [b.o[0] + b.X[0] * x + b.Y[0] * y + b.Z[0] * z, b.o[1] + b.X[1] * x + b.Y[1] * y + b.Z[1] * z, b.o[2] + b.X[2] * x + b.Y[2] * y + b.Z[2] * z];
+  function turnB(b, o, r) {                                        // a child bone at o in its parent, turned by r: nod, turn, tilt
+    const [rx, ry, rz] = r, cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz), m = (x, y, z) => { const x1 = x * cz - y * sz, y1 = x * sz + y * cz, y2 = y1 * cx - z * sx, z2 = y1 * sx + z * cx, q = [x1 * cy + z2 * sy, y2, -x1 * sy + z2 * cy]; return [0, 1, 2].map((i) => b.X[i] * q[0] + b.Y[i] * q[1] + b.Z[i] * q[2]); };
+    return { o: bpt(b, o[0], o[1], o[2]), X: m(1, 0, 0), Y: m(0, 1, 0), Z: m(0, 0, 1) };
+  }
+  function limbB(S, T, l1, l2, pole) {                             // shoulder, wanted hand, two lengths, which way the elbow goes
+    const e = vsub(T, S), d0 = Math.hypot(...e) || 1e-6, u = e.map((v) => v / d0), d = clamp(d0, Math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.998), k = dot(pole, u), p = norm(vadd(pole, u, -k)), ca = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1), sa = Math.sqrt(1 - ca * ca), E = vadd(vadd(S, u, ca * l1), p, sa * l1), H = vadd(S, u, d);
+    const mk = (o, a, b, f) => { const Y = norm(vsub(a, b)), q = dot(f, Y), Z = norm(vadd(f, Y, -q)); return { o, X: cross(Y, Z), Y, Z }; }; return [E, H, (f1, f2) => [mk(S, S, E, f1), mk(E, E, H, f2)]];
+  }
+  function bodyBones(p, sw = SHE.sw, hw = SHE.hw) {
+    const B = {}, R0 = { o: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }; B.pel = turnB(R0, p.pel, p.pr); B.spi = turnB(B.pel, [0, 0.09, 0], p.sp); B.che = turnB(B.spi, [0, 0.19, 0], p.ch); B.nec = turnB(B.che, [0, 0.215, -0.012], p.nk); B.hea = turnB(B.nec, [0, 0.15, 0.012], p.hd); B.jaw = turnB(B.hea, [0, -0.075 - p.jaw[0] * 0.034, 0.012 - p.jaw[0] * 0.01], [0.12 * p.jaw[0], 0, 0]);
+    for (const s of [1, -1]) {
+      const n = s > 0 ? "R" : "L", S = bpt(B.che, s * sw, 0.145, -0.005), [E, H, mk] = limbB(S, p["h" + n], 0.27, 0.25, norm(p["e" + n])), a = mk(B.che.Z, norm(vadd(B.che.Z, vsub(H, E), 0.4))); B["ua" + n] = a[0]; B["fa" + n] = a[1]; B["ha" + n] = { o: H, X: a[1].X, Y: a[1].Y, Z: a[1].Z };
+      const h = bpt(B.pel, s * hw, -0.05, 0), kp = norm(p["k" + n]), [K, F, mk2] = limbB(h, p["f" + n], 0.43, 0.41, kp), l = mk2(kp, kp); B["th" + n] = l[0]; B["sh" + n] = l[1]; const flat = clamp((0.2 - p.lift[0]) * 6, 0, 1), sd = l[1].Z, ff = norm([sd[0] * 0.4 + s * 0.12, (1 - flat) * -0.9, Math.max(0.3, sd[2])]); const up = norm(vadd(flat > 0.5 ? [0, 1, 0] : l[1].Y, ff, -dot(flat > 0.5 ? [0, 1, 0] : l[1].Y, ff))); B["fo" + n] = { o: F, X: cross(up, ff), Y: up, Z: ff }; B["k" + n] = K;
+    }
+    return B;
+  }
+  const RINGC = new Map();                                         // each part's rings are written into the same small arrays every frame
+  function bodyPart(q, B, s) {
+    const key = q.id * 2 + (s < 0 ? 1 : 0); let c = RINGC.get(key); if (!c) { c = { nodes: q.n.map(() => [0, 0, 0, 0, 0]), ref: [1, 0, 0] }; RINGC.set(key, c); }
+    q.n.forEach((n, i) => { const b = B[n[0]] || B[n[0] + (s > 0 ? "R" : "L")], p = bpt(b, n[1] * (q[2] ? s : 1), n[2], n[3]), o = c.nodes[i]; o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = n[4]; o[4] = n[5]; if (i === 1) c.ref = q.ref ? (q.ref[2] ? b.Z : b.Y) : b.X; }); return c;
+  }
+  // ---- Skins and shapes
+  let KF = null;                                                   // whoever is being drawn or painted now: herself (SHE), or a toy (TOY: flat light, hard edges)
+  const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v); return mixn(mixn(hash(i, j), hash(i + 1, j), a), mixn(hash(i, j + 1), hash(i + 1, j + 1), a), b); };
+  const mix3 = (a, b, k) => [mixn(a[0], b[0], k), mixn(a[1], b[1], k), mixn(a[2], b[2], k)], gau = (x, y, sx, sy) => Math.exp(-(x * x) / (sx * sx) - (y * y) / (sy * sy));
+  // A skin: colour, a hole or not, and how much of it shines by itself. Fifteen-bit colour with a fine dither, like the console's
+  function skinOf(w, h, fn) { const c = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = fn(x, y), i = (y * w + x) * 4, b = BAYER[(y & 3) * 4 + (x & 3)]; if (!q) continue; for (let k = 0; k < 3; k++) c[i + k] = clamp(Math.floor(q[k] / 8 + b) * 8, 0, 248); c[i + 3] = 1 + Math.round(clamp(q[3] || 0, 0, 1) * 254); } return { w, h, c }; }
+  // ---- The head as a shape: rows of [height, half width, front, back], then bumps for nose, cheeks, brow and the hollows of the eyes
+  const hrow = (y) => { const Hr = KF.rows; let i = 0; while (i < Hr.length - 2 && Hr[i + 1][0] < y) i++; const a = Hr[i], b = Hr[i + 1], k = clamp((y - a[0]) / (b[0] - a[0]), 0, 1); if (KF.round) { const p = Hr[Math.max(0, i - 1)], q = Hr[Math.min(Hr.length - 1, i + 2)], h = b[0] - a[0], cr = (j) => { const m0 = ((b[j] - p[j]) / (b[0] - p[0] || 1)) * h, m1 = ((q[j] - a[j]) / (q[0] - a[0] || 1)) * h, k2 = k * k, k3 = k2 * k; return a[j] * (2 * k3 - 3 * k2 + 1) + m0 * (k3 - 2 * k2 + k) + b[j] * (3 * k2 - 2 * k3) + m1 * (k3 - k2); }; return [Math.max(0.003, cr(1)), cr(2), cr(3)]; } return [mixn(a[1], b[1], k), mixn(a[2], b[2], k), mixn(a[3], b[3], k)]; };
+  const bumps = (x, y) => KF.bumps(x, y);
+  function hpos(deg, y, puff = 1) { const a = (deg * Math.PI) / 180, [rx, zf, zb1] = hrow(y), s = Math.sin(a), c = Math.cos(a), zc = (zf + zb1) * 0.5, x = rx * s; let z = c > 0 ? zc + (zf - zc) * Math.pow(c, 0.72) + bumps(x, y) * clamp(c * 3, 0, 1) : zc + (zc - zb1) * c; return puff === 1 ? [x, y, z] : [x * puff, y + (puff - 1) * 0.09, (z - zc) * puff + zc]; }
+  const hsurf = (x, y) => { const [rx] = hrow(y); return hpos((Math.asin(clamp(x / rx, -1, 1)) * 180) / Math.PI, y)[2]; };
+  const hU = (d) => { const m = Math.abs(d); return 64 + Math.sign(d) * (m <= 80 ? (m / 80) * 52 : 52 + ((m - 80) / 100) * 11); }, hV = (y) => ((KF.y0 - y) / KF.ys) * 127, hUi = (u) => { const q = u - 64, m = Math.abs(q); return Math.sign(q) * (m <= 52 ? (m / 52) * 80 : 80 + ((m - 52) / 11) * 100); };
+  const segD = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0, 1); return [Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t), t]; };
+  const HEAD_ROWS = [[-0.152, 0.012, 0.09, 0.05], [-0.143, 0.036, 0.101, 0.02], [-0.12, 0.063, 0.108, -0.025], [-0.092, 0.083, 0.112, -0.055], [-0.06, 0.098, 0.114, -0.078], [-0.028, 0.107, 0.114, -0.096], [0.004, 0.11, 0.112, -0.109], [0.036, 0.111, 0.112, -0.117], [0.068, 0.109, 0.109, -0.119], [0.1, 0.101, 0.099, -0.113], [0.13, 0.082, 0.079, -0.094], [0.153, 0.054, 0.05, -0.064], [0.168, 0.022, 0.014, -0.032], [0.172, 0.004, -0.004, -0.014]];
+  const COLS_ROUND = [-180, -160, -140, -120, -102, -86, -72, -60, -49, -39, -30, -21, -13, -6, 0, 6, 13, 21, 30, 39, 49, 60, 72, 86, 102, 120, 140, 160, 180], ry = (a, b, n) => Array.from({ length: n }, (_, i) => mixn(a, b, i / (n - 1)));
+  const lipsB = (x, y, my) => gau(x, y - my - 0.0065, 0.026, 0.0055) * 0.0055 + gau(x, y - my + 0.0075, 0.022, 0.0065) * 0.007 - gau(x, y - my + 0.021, 0.024, 0.006) * 0.004;
+  const headBumps = (x, y) => { const m = Math.abs(x); return gau(x, y + 0.03, 0.0135, 0.0125) * 0.024 + gau(m - 0.013, y + 0.034, 0.0075, 0.008) * 0.009 + gau(x, y - 0.004, 0.0105, 0.03) * 0.0135 - gau(m - 0.043, y - 0.014, 0.027, 0.02) * 0.0145 + gau(m - 0.06, y + 0.036, 0.027, 0.023) * 0.0105 + gau(m - 0.04, y - 0.046, 0.034, 0.012) * 0.0065 + gau(x, y + 0.13, 0.024, 0.016) * 0.0085 + lipsB(x, y, -0.084) - gau(m - 0.041 - (y + 0.055) * -0.25, y + 0.062, 0.006, 0.02) * 0.0035; };
+  const hairLine = (d) => { const m = Math.abs(d); return m < 26 ? 0.121 : m < 92 ? mixn(0.121, -0.012, (m - 26) / 66) : mixn(-0.012, -0.135, (m - 92) / 88); };
+  // Cells: how near a point lies to the crack between two of them. Coal, scorched skin and dry clay all break this way
+  function crackle(x, y) { const i = Math.floor(x), j = Math.floor(y); let a = 9, b = 9, id = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const h = hash(i + u, j + v), d = Math.hypot(i + u + 0.15 + h * 0.7 - x, j + v + 0.15 + hash(j + v + 7, i + u) * 0.7 - y); if (d < a) { b = a; a = d; id = h; } else if (d < b) b = d; } return [b - a, id]; }
+  const coal = (x, y, k = 1) => { const [e, id] = crackle(x, y), n = vnoise(x * 5, y * 5); const hot = smooth(0.42, 0.75, vnoise(x * 0.9 + 4, y * 0.9)); if (e < 0.06 * k && hot > 0.1) return [mixn(170, 246, hot), mixn(44, 122, hot), mixn(12, 34, hot), 0.35 + 0.6 * hot]; if (e < 0.13 * k) return [mixn(40, 132, hot), 30, 14, 0.4 * hot]; const c = mix3([24, 17, 18], [74, 58, 54], clamp(id * 0.6 + n * 0.4 - 0.1, 0, 1)); return [c[0], c[1], c[2], 0]; };
+  function headSkin() {
+    const A = [222, 176, 150], B = [132, 80, 74], PL = [82, 36, 50], EXX = KF.ex, EYY9 = KF.ey, my = KF.m.y;
+    return skinOf(128, 128, (px, py) => {
+      const deg = hUi(px + 0.5), y = KF.y0 - ((py + 0.5) / 127) * KF.ys, [rx] = hrow(y), x = rx * Math.sin((deg * Math.PI) / 180), m = Math.abs(x), n = vnoise(px * 0.14, py * 0.14), n2 = vnoise(px * 0.7 + 9, py * 0.7); let c = mix3(A, B, clamp(0.04 + n * 0.2 + n2 * 0.07 + smooth(0, -0.15, y) * 0.3 + smooth(55, 110, Math.abs(deg)) * 0.4, 0, 1)), e = 0; if (Math.abs(deg) > 118) return [...mix3(c, [60, 22, 18], 0.6), 0];
+      const ln = (a, b, w1, k, col = B) => { const [d, t] = segD(m, y, a, b); if (d < w1) c = mix3(c, col, k * (1 - d / w1) * Math.sin(Math.min(1, t * 1.2 + 0.15) * 2.6)); };
+      c = mix3(c, PL, clamp(gau(m - EXX, y - EYY9 + 0.002, 0.034, 0.027) * 0.95, 0, 0.8)); c = mix3(c, [58, 18, 30], clamp(gau(m - EXX, y - EYY9 + 0.026, 0.023, 0.005) * 0.75, 0, 1)); c = mix3(c, A, gau(m - EXX, y - EYY9 + 0.036, 0.022, 0.005) * 0.4);
+      c = mix3(c, [214, 92, 66], clamp(gau(m - 0.066, y + 0.04, 0.024, 0.022) * (0.5), 0, 1)); c = mix3(c, [206, 92, 74], gau(x, y + 0.036, 0.015, 0.012) * 0.55); c = mix3(c, [48, 16, 18], clamp(gau(m - 0.009, y + 0.046, 0.0045, 0.0028) * 1.2, 0, 1)); c = mix3(c, [255, 236, 214], gau(x, y + 0.02, 0.0045, 0.016) * 0.4);
+      ln([0.021, -0.036], [0.047, my + 0.004], 0.006, 0.6); ln([0.016, 0.05], [0.012, 0.066], 0.004, 0.7); ln([0.03, 0.0 - 0.012], [0.062, -0.012], 0.004, 0.5); 
+      for (const s of [-1, 1]) { const [d, t] = segD(x * s, y, [0.015, KF.brow[0]], [0.079, KF.brow[1]]), ar = Math.sin(t * Math.PI) * 0.005, d2 = Math.abs(d - ar * 0.35), th = mixn(0.0062, 0.0018, t); if (d2 < th + n2 * 0.0016) c = mix3([176, 62, 20], [70, 22, 12], n2 * 0.7); }
+      const L9 = (gau(x, y - my - 0.0055, 0.03, 0.0055) + gau(x, y - my + 0.0075, 0.026, 0.0075)) * 0.8; c = mix3(c, [146, 58, 52], clamp(L9, 0, 0.85)); if (n2 > 0.72 && L9 > 0.3) c = mix3(c, [60, 20, 22], 0.6);
+      // tears that were too hot. They cut channels, and the channels have not gone out
+      for (const s of [-1, 1]) for (let j = 0; j < 2; j++) { const x0 = EXX - 0.006 + j * 0.016, l = [0.1, 0.055][j] * (s > 0 ? 1 : 0.8), dy = EYY9 - 0.027 - y; if (dy > 0 && dy < l) { const d = Math.abs(x * s - x0 - dy * 0.12 - Math.sin(y * 70 + j * 2) * 0.002), w1 = 0.0024 * (1.25 - dy / l); if (d < w1 * 0.5 && j === 0) { c = [246, 128, 40]; e = 0.55 * (1 - dy / l); } else if (d < w1 * 1.6) c = mix3(c, [58, 20, 20], 0.75); } }
+      const f = hash(Math.floor(px / 2), Math.floor(py / 2) + 50); if (f > 0.9 && gau(m - 0.045, y + 0.03, 0.06, 0.03) > 0.3) c = mix3(c, [150, 70, 48], 0.45);
+      {                                                             // the burnt side: brow to throat, with an edge like paper
+        const edge = 0.03 + Math.sin(y * 46) * 0.012 + (vnoise(px * 0.22, py * 0.22) - 0.5) * 0.05 + smooth(0.02, 0.12, y) * 0.03 - smooth(-0.05, -0.14, y) * 0.03, q = -x - edge - gau(x + EXX, y - EYY9, 0.034, 0.026) * 0.05; if (q > 0) { const k = coal(px * 0.13 + 3, py * 0.13); if (q < 0.006) { c = [226, 96, 34]; e = 0.4; } else { c = mix3([k[0], k[1], k[2]], [120, 44, 34], smooth(0.02, 0.006, q) * 0.6 * (k[3] ? 0 : 1)); e = k[3] * 0.75; } } else if (q > -0.016) c = mix3(c, [96, 26, 22], (1 + q / 0.016) * 0.8); }
+      return [...c, e]; });
+  }
+  const wrapSkin = () => skinOf(32, 64, (x, y) => { const q = (y + x * 0.32) / 6, f = q - Math.floor(q), n = vnoise(x * 0.4, y * 0.4); return f < 0.16 ? [28, 22, 22] : mix3([150, 132, 100], [70, 50, 36], clamp(n * 0.8 + f * 0.3, 0, 1)); });
+  const teethSkin = () => skinOf(64, 32, (x, y) => { const up = y < 16, q = (x + (up ? 0 : 4)) / 7.1, i = Math.floor(q), f = q - i, v = (up ? y : 31 - y) / 15, L = 0.72 + hash(i, up ? 1 : 2) * 0.28 - Math.pow(Math.abs(f - 0.5) * 2, 4) * 0.22; if (v > L) return null; let c = mix3([236, 218, 160], [150, 108, 60], clamp(v < 0.2 ? 0.75 : hash(i, 5) * 0.4 + Math.abs(f - 0.5) * 0.5, 0, 1)); if (f < 0.1) c = [52, 24, 20]; if (v < 0.14) c = [150, 54, 54]; return c; });
+  function makeSkins() {
+    const R4 = [[62, 12, 8], [148, 34, 12], [218, 84, 22], [255, 164, 66]];
+    const hair = skinOf(64, 128, (x, y) => { const s = vnoise(x * 0.5 + Math.sin(y * 0.045) * 1.6, y * 0.03), t = vnoise(x * 1.3 + 40, y * 0.06), v = y / 128, kk = clamp(s * 0.72 + t * 0.42 - 0.12, 0, 1), q = kk * 2.999, i = Math.floor(q); let c = mix3(R4[i], R4[i + 1], q - i); if (t > 0.86) c = mix3(c, [26, 6, 4], 0.6); let e = kk > 0.5 ? 0.13 : 0.04; if (v > 0.8 + 0.1 * hash(x >> 1, 3)) { c = mix3(c, [255, 116, 30], 0.7); e = 0.45; } return [...c, e]; });
+    const cloth = skinOf(128, 128, (x, y) => { const v = y / 128, fold = Math.sin(x * 0.393 + Math.sin(y * 0.03) * 0.9) * 0.5 + Math.sin(x * 0.88 + 2) * 0.24, n = vnoise(x * 0.12, y * 0.09), wv = ((x + y) & 1) * 0.05, h = (0.9) + 0.06 * Math.sin(x * 0.49 + 2) * Math.sin(x * 0.17 + 1) - (0.1) * hash(Math.floor(x / 3), 7 + 2); if (v > h || (v > 0.66 && vnoise(x * 0.17 + 30, y * 0.13 + 2 * 9) > 0.85)) return null; const lit = clamp(0.46 + fold * 0.42 + n * 0.3 - wv - 0.12, 0, 1); let c = mix3([20, 14, 18], [84, 62, 62], lit), e = 0;
+      if (n > 0.7) c = mix3(c, [96, 86, 82], 0.4); const s = h - v; { if (s < 0.018 + n * 0.012) { c = [232, 98, 28]; e = 0.6; } else c = mix3(c, [14, 9, 10], smooth(0.2, 0.03, s) * 0.8); const [d] = crackle(x * 0.16, y * 0.16); if (v > 0.55 && d < 0.045 && vnoise(x * 0.09, y * 0.09 + 5) > 0.6) { c = [214, 78, 22]; e = 0.45; } } if ((x & 15) === 0 && v < 0.44) c = mix3(c, [120, 92, 88], 0.35); return [...c, e]; });
+    const limb = skinOf(64, 64, (x, y) => { const n = vnoise(x * 0.2, y * 0.2), t = vnoise(x * 0.5 + 5, y * 0.2); let c = mix3([218, 170, 146], [140, 88, 80], clamp(n * 0.5 + (y / 64) * 0.35, 0, 1)), e = 0; if (t > 0.76) c = mix3(c, [94, 62, 54], 0.5); return [...c, e]; });
+    const char = skinOf(64, 64, (x, y) => { const q = coal(x * 0.12, y * 0.12, 0.85); return [q[0], q[1], q[2], q[3] * 0.85]; });
+    const swad = skinOf(32, 64, (x, y) => { const q = (y + x * 0.45) / 7, f = q - Math.floor(q), n = vnoise(x * 0.35, y * 0.3), [d] = crackle(x * 0.2, y * 0.2); let c = f < 0.12 ? [44, 30, 26] : mix3([176, 156, 128], [84, 62, 50], clamp(n * 0.8 + f * 0.3, 0, 1)), e = 0; if (n > 0.6) { c = mix3(c, [22, 14, 14], clamp((n - 0.6) * 5, 0, 0.9)); if (d < 0.05) { c = [236, 104, 32]; e = 0.6; } } return [...c, e]; });
+    const eye = skinOf(64, 64, (x, y) => { const u = (x - 31.5) / 31.5, v = (y - 31.5) / 31.5, r = Math.hypot(u, v), a = Math.atan2(v, u); let c = mix3([238, 214, 186], [140, 62, 54], smooth(0.42, 1, r)), e = 0; if (Math.abs(Math.sin(a * 6.5 + Math.sin(r * 8) * 0.8)) < 0.14 && r > 0.55) c = mix3(c, [150, 26, 22], 0.7); const I = 0.52; if (r < I) { const q = r / I, ray = 0.5 + 0.5 * Math.sin(a * 19 + Math.sin(a * 5) * 2); c = mix3([255, 196, 70], [186, 40, 16], clamp(q * 0.75 + ray * 0.22 - v * 0.7, 0, 1)); e = 0.8; if (q > 0.84) { c = [84, 16, 12]; e = 0.15; } if (r < 0.2) { c = [18, 6, 8]; e = 0; } } if (Math.hypot(u + 0.2, v + 0.24) < 0.09) { c = [255, 246, 230]; e = 0.8; } return [...c, e]; });
+    return { head: headSkin(), hair, cloth, limb, char, swad, wrap: wrapSkin(), eye, teeth: teethSkin() };
+  }
+  let SKINS = null; const skins = () => SKINS || (SKINS = makeSkins());
+
+  // ---- One painted triangle. Same edges and same swimming as triTex; colour comes from the skin, and shining texels ignore the light
+  const GL3 = { r: 1, g: 1, b: 1, ar: 0, ag: 0, ab: 0, e: 1, vis: 1 }, GU = new Float64Array(6);
+  function triSkinned(a, b, c, T, off = 0) {
+    const ax = a[0], ay = a[1], bx = b[0], by = b[1], cx = c[0], cy = c[1], ar = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); if (ar < 1e-5 && ar > -1e-5) return; const mn = Math.min(ay, by, cy), mx = Math.max(ay, by, cy); if (mx < 0 || mn > VH) return;
+    const y0 = Math.max(0, Math.ceil(mn - 0.5)), y1 = Math.min(VH - 1, Math.floor(mx - 0.5)), I = 1 / ar, G1 = (p, q, r) => ((q - p) * (cy - ay) - (r - p) * (by - ay)) * I, G2 = (p, q, r) => ((r - p) * (bx - ax) - (q - p) * (cx - ax)) * I, az = a[2], zx = G1(az, b[2], c[2]), zy = G2(az, b[2], c[2]), ux = G1(GU[0], GU[2], GU[4]), uy = G2(GU[0], GU[2], GU[4]), vx = G1(GU[1], GU[3], GU[5]), vy = G2(GU[1], GU[3], GU[5]), C3 = T.c, tw = T.w, th = T.h, sab = (bx - ax) / (by - ay), sbc = (cx - bx) / (cy - by), sca = (ax - cx) / (ay - cy), r0 = GL3.r, g0 = GL3.g, b0 = GL3.b, A0 = GL3.ar, A1 = GL3.ag, A2 = GL3.ab, E0 = GL3.e, vis = GL3.vis;
+    for (let y = y0; y <= y1; y++) { const sy = y + 0.5; let xl = 1e9, xr = -1e9, x; if (ay <= sy !== by <= sy) { x = ax + (sy - ay) * sab; if (x < xl) xl = x; if (x > xr) xr = x; } if (by <= sy !== cy <= sy) { x = bx + (sy - by) * sbc; if (x < xl) xl = x; if (x > xr) xr = x; } if (cy <= sy !== ay <= sy) { x = cx + (sy - cy) * sca; if (x < xl) xl = x; if (x > xr) xr = x; }
+      const x0 = Math.max(0, Math.ceil(xl - 0.5)), x1 = Math.min(W, Math.ceil(xr - 0.5)), dy = sy - ay, dx = x0 + 0.5 - ax; let z = az + dx * zx + dy * zy, U = GU[0] + dx * ux + dy * uy, V = GU[1] + dx * vx + dy * vy, i = y * W + x0;
+      for (x = x0; x < x1; x++, i++, z += zx, U += ux, V += vx) { const zz = off ? z / Math.max(0.3, 1 - off * z) : z; if (zz <= zb[i]) continue; const o = ((V < 0 ? 0 : V >= th ? th - 1 : V | 0) * tw + (U < 0 ? 0 : U >= tw ? tw - 1 : U | 0)) << 2, al = C3[o + 3]; if (!al) continue; const e = ((al - 1) / 254) * E0 * vis, bb = ((y & 3) << 2) | (x & 3); let R = C3[o] * (r0 + e) + A0, Gg = C3[o + 1] * (g0 + e) + A1, B = C3[o + 2] * (b0 + e) + A2; zb[i] = zz; buf[i] = (255 << 24) | (QT[((B > 255 ? 255 : B | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R | 0) << 4) | bb]; } }
+  }
+  // Light for one face, in steps. rad: her own radiance, seen where the skin turns away
+  const GA = { rad: 0, col: [1, 0.5, 0.2], soft: 0, base: 0.34, K: [0, 1, 0] };
+  function faceLight(p, q, r) {
+    let nx = (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), ny = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), nz = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l; const vx = cam.x - p[0], vy = cam.y - p[1], vz = cam.z - p[2], vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1; let nv = (nx * vx + ny * vy + nz * vz) / vl; if (nv < 0) { nx = -nx; ny = -ny; nz = -nz; nv = -nv; }
+    const K = GA.K, L = LT.lamp, S = GA.soft, d = Math.max(0, nx * K[0] + ny * K[1] + nz * K[2]), la = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]) * LT.lampAmt, up = Math.max(0, -ny * 0.7 + 0.25) * GA.rad, lv = Math.round((GA.base + mixn(d, 0.55, S) * 0.5) * 8) / 8, lu = Math.round(mixn(la, LT.lampAmt * 0.45, S) * 7) / 7, rm = Math.round(Math.pow(1 - nv, 2.2) * 4) / 4 * GA.rad, uq = Math.round(up * 5) / 5, C5 = GA.col, v = GL3.vis;
+    GL3.r = v * (lv * 0.96 + lu * 1.05 + uq * C5[0] * 0.55); GL3.g = v * (lv * 0.96 + lu * 0.72 + uq * C5[1] * 0.55); GL3.b = v * (lv * 1.12 + lu * 0.46 + uq * C5[2] * 0.55); const q2 = rm * 88 * v; GL3.ar = q2 * C5[0]; GL3.ag = q2 * C5[1]; GL3.ab = q2 * C5[2];
+  }
+  // a, b, c, d: { p: place in the world, s: on the screen }, with their spots on the skin
+  function triG3(a, b, c, T, u0, v0, u1, v1, u2, v2, off) { if (a.s[2] > 9 || b.s[2] > 9 || c.s[2] > 9) return; const rd = a.L && b.L && c.L; if (!rd) faceLight(a.p, b.p, c.p); GU[0] = u0; GU[1] = v0; GU[2] = u1; GU[3] = v1; GU[4] = u2; GU[5] = v2; if (rd) triRound(a, b, c, T, off); else triSkinned(a.s, b.s, c.s, T, off); }
+  function quadG3(a, b, c, d, T, u0, v0, u1, v1, off) { triG3(a, b, c, T, u0, v0, u1, v0, u1, v1, off); triG3(a, c, d, T, u0, v0, u1, v1, u0, v1, off); }
+  // ---- Round things. Light worked out at each corner and carried across the face, the way the console drew skin rather than stone
+  function cornerLight(v, nx, ny, nz) {
+    const p = v.p, vx = cam.x - p[0], vy = cam.y - p[1], vz = cam.z - p[2], vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1, nv = Math.max(0, (nx * vx + ny * vy + nz * vz) / vl), K = GA.K, L = LT.lamp, S = GA.soft, d = Math.max(0, nx * K[0] + ny * K[1] + nz * K[2]), la = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) * 0.86 + 0.14) * LT.lampAmt, lv = GA.base + mixn(d, 0.55, S) * 0.5, lu = mixn(la, LT.lampAmt * 0.45, S), up = Math.max(0, -ny * 0.7 + 0.2) * GA.rad, rm = Math.pow(1 - nv, 2.8) * GA.rad * 88, C5 = GA.col, q = GL3.vis;
+    v.L = [q * (lv * 0.96 + lu * 1.05 + up * C5[0] * 0.55), q * (lv * 0.96 + lu * 0.72 + up * C5[1] * 0.55), q * (lv * 1.12 + lu * 0.46 + up * C5[2] * 0.55), rm * q]; return v;
+  }
+  function gridLight(R, c) {                                        // corners of a net: each takes the slope between its neighbours, turned away from c
+    for (let r = 0; r < R.length; r++) { const n = R[r].length; for (let i = 0; i < n; i++) { const a = R[Math.max(0, r - 1)][i].p, b = R[Math.min(R.length - 1, r + 1)][i].p, wr = Math.hypot(...vsub(R[r][0].p, R[r][n - 1].p)) < 1e-4, e = R[r][i > 0 ? i - 1 : wr ? n - 2 : 0].p, f = R[r][i < n - 1 ? i + 1 : wr ? 1 : n - 1].p; let m = norm(cross(vsub(b, a), vsub(f, e))); const v = R[r][i], o = vsub(v.p, c); if (dot(m, o) < 0) m = [-m[0], -m[1], -m[2]]; if (Math.abs(m[0]) + Math.abs(m[1]) + Math.abs(m[2]) < 0.1) m = norm(o); cornerLight(v, m[0], m[1], m[2]); } }
+  }
+  function triRound(a, b, c, T, off) {
+    const A = a.s, B = b.s, C = c.s, ax = A[0], ay = A[1], bx = B[0], by = B[1], cx = C[0], cy = C[1], ar = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); if (ar < 1e-5 && ar > -1e-5) return; const mn = Math.min(ay, by, cy), mx = Math.max(ay, by, cy); if (mx < 0 || mn > VH) return; const y0 = Math.max(0, Math.ceil(mn - 0.5)), y1 = Math.min(VH - 1, Math.floor(mx - 0.5)); if (y1 < y0) return;
+    const I = 1 / ar, C3 = T.c, tw = T.w, th = T.h, sab = (bx - ax) / (by - ay), sbc = (cx - bx) / (cy - by), sca = (ax - cx) / (ay - cy), P0 = a.L, P1 = b.L, P2 = c.L, E0 = GL3.e, vis = GL3.vis, D5 = GA.col, az = A[2], bz = B[2], cz = C[2], ux = (by - cy) * I, vx = (cy - ay) * I;
+    for (let y = y0; y <= y1; y++) { const sy = y + 0.5; let xl = 1e9, xr = -1e9, x; if (ay <= sy !== by <= sy) { x = ax + (sy - ay) * sab; if (x < xl) xl = x; if (x > xr) xr = x; } if (by <= sy !== cy <= sy) { x = bx + (sy - by) * sbc; if (x < xl) xl = x; if (x > xr) xr = x; } if (cy <= sy !== ay <= sy) { x = cx + (sy - cy) * sca; if (x < xl) xl = x; if (x > xr) xr = x; }
+      const x0 = Math.max(0, Math.ceil(xl - 0.5)), x1 = Math.min(W, Math.ceil(xr - 0.5)), px = x0 + 0.5; let u = ((bx - px) * (cy - sy) - (by - sy) * (cx - px)) * I, v = ((cx - px) * (ay - sy) - (cy - sy) * (ax - px)) * I, i = y * W + x0;
+      for (x = x0; x < x1; x++, i++, u += ux, v += vx) { const w = 1 - u - v, z0 = az * u + bz * v + cz * w, z = off ? z0 / Math.max(0.3, 1 - off * z0) : z0; if (z <= zb[i]) continue; const U = GU[0] * u + GU[2] * v + GU[4] * w, V = GU[1] * u + GU[3] * v + GU[5] * w, o = ((V < 0 ? 0 : V >= th ? th - 1 : V | 0) * tw + (U < 0 ? 0 : U >= tw ? tw - 1 : U | 0)) << 2, al = C3[o + 3]; if (!al) continue; const e = ((al - 1) / 254) * E0 * vis, rm = P0[3] * u + P1[3] * v + P2[3] * w, bb = ((y & 3) << 2) | (x & 3), R = C3[o] * (P0[0] * u + P1[0] * v + P2[0] * w + e) + rm * D5[0], Gg = C3[o + 1] * (P0[1] * u + P1[1] * v + P2[1] * w + e) + rm * D5[1], Bb = C3[o + 2] * (P0[2] * u + P1[2] * v + P2[2] * w + e) + rm * D5[2]; zb[i] = z; buf[i] = (255 << 24) | (QT[((Bb > 255 ? 255 : Bb < 0 ? 0 : Bb | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R < 0 ? 0 : R | 0) << 4) | bb]; } }
+  }
+  const gv = (p) => ({ p, s: scr(p) });
+  // A chain of rings with a skin wrapped round it: u about, v along
+  function loftSkin(nodes, ref, k, T, R4, wp, off) {
+    const c = { nodes, ref }; frames(c); let P0 = null; const N = nodes.length;
+    for (let i = 0; i < N; i++) { const n = nodes[i], f = c.fr[i], ring = []; for (let j = 0; j < k; j++) { const a = ((j + 0.5) / k) * Math.PI * 2, A = Math.cos(a) * n[3], B = Math.sin(a) * n[4]; const q3 = [n[0] + f.x[0] * A + f.y[0] * B, n[1] + f.x[1] * A + f.y[1] * B, n[2] + f.x[2] * A + f.y[2] * B], vv = gv(wp(q3)); if (KF && KF.round) { const m0 = nodes[Math.max(0, i - 1)], m1 = nodes[Math.min(N - 1, i + 1)], sl = clamp((m0[3] + m0[4] - m1[3] - m1[4]) / (2 * (Math.hypot(m1[0] - m0[0], m1[1] - m0[1], m1[2] - m0[2]) || 1)), -2, 2), ca = Math.cos(a) / (n[3] + 1e-3), sa = Math.sin(a) / (n[4] + 1e-3), lk = 1 / Math.hypot(ca, sa), e = wp([0, 1, 2].map((h) => q3[h] + (f.x[h] * ca * lk + f.y[h] * sa * lk + f.t[h] * sl) * 0.05)), m = norm(vsub(e, vv.p)); cornerLight(vv, m[0], m[1], m[2]); } ring.push(vv); }
+      if (P0) { const v0 = mixn(R4[1], R4[3], (i - 1) / (N - 1)), v1 = mixn(R4[1], R4[3], i / (N - 1)); for (let j = 0; j < k; j++) { const e = (j + 1) % k; quadG3(P0[j], P0[e], ring[e], ring[j], T, mixn(R4[0], R4[2], j / k), v0, mixn(R4[0], R4[2], (j + 1) / k), v1, off); } } P0 = ring; }
+  }
+  // ---- Her body: rings hung on bones. [skin, corners, patch of the skin, rings]. "2": made twice, once for each side; only: one side of the two
+  const BODY_MODEL = [
+    { 2: 1, t: "cloth", k: 9, r: [30, 50, 64, 112], n: [["th", 0, 0.02, 0, 0.05, 0.05], ["th", 0, -0.04, 0, 0.094, 0.098], ["th", 0, -0.24, 0.004, 0.081, 0.085], ["th", 0, -0.4, 0.006, 0.068, 0.071], ["sh", 0, -0.02, 0.01, 0.066, 0.070], ["sh", 0, -0.12, 0, 0.068, 0.071], ["sh", 0, -0.24, 0, 0.073, 0.077]] },
+    { t: "limb", k: 9, r: [0, 0, 63, 24], n: [["che", 0, 0.17, 0, 0.062, 0.054], ["nec", 0, 0.02, 0, 0.044, 0.045], ["nec", 0, 0.09, 0.006, 0.04, 0.043], ["hea", 0, 0.0, 0.004, 0.044, 0.05], ["hea", 0, 0.04, 0.01, 0.046, 0.054]] },
+    { t: "cloth", k: 14, r: [0, 2, 127, 56], n: [["nec", 0, 0.045, -0.002, 0.052, 0.054], ["che", 0, 0.205, -0.004, 0.062, 0.057], ["che", 0, 0.185, -0.004, 0.105, 0.068], ["che", 0, 0.15, 0, 0.156, 0.092], ["che", 0, 0.09, 0.012, 0.165, 0.123], ["che", 0, 0.03, 0.016, 0.158, 0.133], ["che", 0, -0.04, 0.006, 0.142, 0.118], ["spi", 0, 0.08, 0, 0.13, 0.107], ["spi", 0, 0, 0, 0.14, 0.112], ["pel", 0, 0, -0.004, 0.166, 0.135], ["pel", 0, -0.06, -0.008, 0.18, 0.152]] },
+    { 2: 1, t: "cloth", k: 9, r: [4, 4, 60, 50], n: [["ua", 0, 0.062, 0, 0.02, 0.02], ["ua", 0, 0.045, 0, 0.056, 0.056], ["ua", 0, 0, 0, 0.066, 0.067], ["ua", 0, -0.1, 0, 0.059, 0.061], ["ua", 0, -0.21, 0, 0.055, 0.057], ["ua", 0, -0.235, 0, 0.036, 0.036]] },
+    { 2: 1, only: -1, t: "cloth", k: 9, r: [4, 10, 60, 50], n: [["ua", 0, -0.2, 0, 0.054, 0.056], ["fa", 0, 0, 0, 0.051, 0.054], ["fa", 0, -0.09, 0, 0.055, 0.056], ["fa", 0, -0.19, 0, 0.07, 0.066], ["fa", 0, -0.185, 0, 0.03, 0.03]] },
+    { 2: 1, t: "limb", tr: "char", k: 9, r: [0, 0, 63, 50], n: [["ua", 0, -0.19, 0, 0.044, 0.046], ["ua", 0, -0.265, 0, 0.038, 0.041], ["fa", 0, -0.03, 0, 0.042, 0.042], ["fa", 0, -0.09, 0, 0.041, 0.04], ["fa", 0, -0.17, 0, 0.031, 0.029], ["fa", 0, -0.24, 0, 0.025, 0.022]] },
+    { 2: 1, t: "limb", tr: "char", k: 8, r: [0, 30, 40, 63], n: [["ha", 0, 0.012, 0, 0.022, 0.019], ["ha", 0, -0.03, 0, 0.034, 0.019], ["ha", 0, -0.065, 0.003, 0.036, 0.018], ["ha", 0, -0.09, 0.004, 0.029, 0.013]] },
+    { 2: 1, t: "limb", k: 8, r: [0, 0, 63, 40], n: [["sh", 0, 0, 0, 0.05, 0.054], ["sh", 0, -0.12, -0.008, 0.05, 0.054], ["sh", 0, -0.36, 0, 0.03, 0.034]] },
+    { 2: 1, t: "wrap", k: 7, r: [0, 0, 31, 63], n: [["sh", 0, -0.28, 0, 0.042, 0.045], ["sh", 0, -0.4, 0, 0.037, 0.042], ["fo", 0, -0.025, -0.01, 0.04, 0.046], ["fo", 0, -0.04, 0.07, 0.042, 0.03], ["fo", 0, -0.048, 0.14, 0.03, 0.017], ["fo", 0, -0.05, 0.165, 0.008, 0.006]] }];
+  BODY_MODEL.forEach((q, i) => (q.id = i));
+  const SHE = { gk: 0.97, hs: 1.04, hx: 1.04 * 1.03, hy: () => 0.98, y0: 0.174, ys: 0.33, rows: HEAD_ROWS, ry: ry(0.172, -0.152, 25), cols: COLS_ROUND, bumps: headBumps, round: true, burnt: true, ex: 0.0435, ey: 0.012, er: 0.0275, ear: 0.103, brow: [0.05, 0.041], puff: 0.6, line: hairLine, jag: 0, part: -3, m: { w: 0.034, wide: 0.06, skew: 0.002, y: -0.084, curve: -0.0065, lift: -0.006, h: 0.0052, drop: 0.088, nar: 0.16, teeth: 0.0125, lip: 0.0062 },
+      fringe: [[24, 0.1, 0.034], [48, 0.062, 0.04], [70, 0.014, 0.042], [88, -0.05, 0.04], [-22, 0.104, 0.034], [-44, 0.07, 0.04], [-66, 0.026, 0.042], [-86, -0.03, 0.04]], sw: 0.158, hw: 0.088, model: BODY_MODEL, skirt: [0.176, 0.148, 0.88, 18, 0.34], leg: 0.095, fing: 0.0115, rad: [0.06, 0.12], lamp: [0.1, 0.16], halo: 0.2, room: 0.45, throat: 0.8, lid: 0.42, lidJ: 0.5, slant: -0.12, glowE: 0.95 };
+  const TOY = { round: false }, GLOWC = [1, 0.42, 0.12];
+  // ---- The head: a skull and face, eyes that turn in it, a mouth that comes away with the jaw, a shell of hair and the fringe
+  const headJ = (q, J) => { const w = smooth(KF.m.y + 0.009, KF.m.y - 0.015, q[1]) * clamp((q[2] + 0.02) * 12, 0, 1); return [q[0] * (1 - J * w * KF.m.nar), q[1] - J * w * KF.m.drop * 0.94, q[2] - J * w * 0.014]; };
+  function drawHead(w, p, B, T, wp, dep) {
+    const H = B.hea, J = p.jaw[0], to = (q) => wp(bpt(H, q[0] * KF.hx, (q[1] * KF.hy(q[1]) + 0.074) * KF.hs, q[2] * KF.hs + 0.006)), V = (q) => gv(to(q)), wdH = xform([0, 0, 0], w.a).wd, D = (x, y, z) => wdH([0, 1, 2].map((i) => H.X[i] * x + H.Y[i] * y + H.Z[i] * z)); GA.soft = 0.45; GA.base = 0.42;
+    // skull and face
+    const HCOL = KF.cols, HR = KF.ry; if (KF.round) { const Rw = HR.map((y) => HCOL.map((d) => V(headJ(hpos(d, y), J)))); gridLight(Rw, to([0, 0.01, -0.02])); for (let r = 0; r < Rw.length - 1; r++) { const v0 = hV(HR[r]), v1 = hV(HR[r + 1]); for (let i = 0; i < HCOL.length - 1; i++) { if (Math.abs(HCOL[i]) > 125 && Math.abs(HCOL[i + 1]) > 125) continue; quadG3(Rw[r][i], Rw[r][i + 1], Rw[r + 1][i + 1], Rw[r + 1][i], T.head, hU(HCOL[i]), v0, hU(HCOL[i + 1]), v1); } } }
+    for (const s of [-1, 1]) { const E = [V([s * KF.ear, 0.012, 0.0]), V([s * (KF.ear + 0.031), 0.03, -0.018]), V([s * (KF.ear + 0.024), -0.014, -0.012]), V([s * KF.ear, -0.03, 0.004])]; if (dep < 6) quadG3(E[0], E[1], E[2], E[3], T.limb, 4, 4, 30, 34); }          // ears
+    // eyes: real ones, turning in the head, with lids that shut over them
+    const gz = w.gaze || [0, 0], bl = Math.max(w.blinkK || 0, 1 - clamp(p.eye[0] * 1.6, 0, 1));
+    for (const s of [-1, 1]) { const cz = hsurf(s * KF.ex, KF.ey) + 0.001, ct = [s * KF.ex, KF.ey, cz - 0.004];
+      const cy = Math.cos(gz[0]), sy = Math.sin(gz[0]), cp = Math.cos(gz[1]), sp = Math.sin(gz[1]), rot = (x, y, z) => { const y1 = y * cp - z * sp, z1 = y * sp + z * cp; return [x * cy + z1 * sy, y1, -x * sy + z1 * cy]; };
+      let P0 = null; GA.soft = 0.8; for (let i = 0; i <= 4; i++) { const a = (i / 4) * 1.5, R = []; for (let j = 0; j < 9; j++) { const b = (j / 9) * Math.PI * 2, q = rot(Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)); R.push({ v: V([ct[0] + q[0] * KF.er, ct[1] + q[1] * KF.er * 0.94, ct[2] + q[2] * KF.er * 0.74]), u: 32 + Math.cos(b) * (a / 1.5) * 31, w: 32 - Math.sin(b) * (a / 1.5) * 31 }); } if (P0) for (let j = 0; j < 9; j++) { const e = (j + 1) % 9, a0 = P0[j], a1 = P0[e], b0 = R[j], b1 = R[e]; triG3(a0.v, a1.v, b1.v, T.eye, a0.u, a0.w, a1.u, a1.w, b1.u, b1.w); triG3(a0.v, b1.v, b0.v, T.eye, a0.u, a0.w, b1.u, b1.w, b0.u, b0.w); } P0 = R; }
+      // upper lid comes down at a slant, which is where the temper is; the lower one lifts a little
+      GA.soft = 0.6; const lid = (from, edge, tilt, uvY) => { let Q0 = null; for (let i = 0; i <= 2; i++) { const R = []; for (let j = 0; j <= 6; j++) { const x = (j / 6) * 2 - 1, e = mixn(from, edge + tilt * x * s, i / 2), c = Math.sqrt(Math.max(0, 1 - x * x * 0.97)); R.push(V([ct[0] + x * KF.er * 1.05, ct[1] + Math.sin(e) * c * KF.er * 1.03, ct[2] + Math.cos(e) * c * KF.er * 0.86])); } if (Q0) for (let j = 0; j < 6; j++) quadG3(Q0[j], Q0[j + 1], R[j + 1], R[j], T.head, 34 + j, uvY + i, 35 + j, uvY + 1 + i); Q0 = R; } return Q0; };
+      const e1 = lid(1.6, mixn(KF.lid + p.jaw[0] * KF.lidJ, -0.72, bl), KF.slant * (1 - bl), 58), e2 = lid(-1.6, mixn(-0.86, -0.74, bl), 0, 66); LL[0] = LL[1] = 0; if (dep < 7) for (let j = 0; j < 6; j++) { hair(e1[j].s, e1[j + 1].s, 0, 0, 1.012); if (dep < 2.5) hair(e2[j].s, e2[j + 1].s, 0, 0, 1.012); }
+      const g = V([ct[0] + Math.sin(gz[0]) * 0.02, ct[1] - Math.sin(gz[1]) * 0.02, cz + 0.03]), f = clamp(dot(D(0, 0, 1), LT.V) * 1.7, 0, 1) * (1 - bl); w.eyes.push([g.s[0], g.s[1], clamp(10 / dep, 1.6, 9), g.s[2], f * (0.35 + 0.65 * p.eye[0])]); }
+    // the grin: crooked, too wide, and the lower half of it comes away with the jaw
+    GA.soft = 0.7; const M = 9, G = (k) => { const s = (k / (M - 1)) * 2 - 1, m = KF.m, x = s * (m.w * (1 + J * m.wide) + m.skew * s) + m.skew, y0 = m.y + s * s * (m.curve + J * m.lift) + s * m.skew * 1.5, h = m.h * (1 - Math.pow(Math.abs(s), 3.2)), o = J * m.drop * (1 - s * s); return { x, up: y0 + h * 0.55 + J * 0.006 * (1 - s * s), lo: y0 - h * 0.75 - o, s, h }; }, MP = (x, y, o) => { const q = headJ([x, 0, 0], 0), ys = Math.max(KF.m.y - 0.061, y); return V([q[0], y, hsurf(x, Math.max(ys, KF.m.y - 0.025)) - J * 0.012 * clamp((KF.m.y - 0.003 - y) * 20, 0, 1) + o]); }, S9 = Array.from({ length: M }, (_, k) => G(k)), blk = NOIR;
+    for (let k = 0; k < M - 1; k++) { const a = S9[k], b = S9[k + 1], th = 0.0155 * (0.75 + J * 0.45), t1 = (q) => q.up - q.h * 0.7 - J * KF.m.teeth * (1 - q.s * q.s), t2 = (q) => q.lo + q.h * 0.62 + J * KF.m.teeth * 0.7 * (1 - q.s * q.s), lp = KF.m.lip; const u0 = (k / (M - 1)) * 63, u1 = ((k + 1) / (M - 1)) * 63;
+      quadG3(MP(a.x, a.up + lp, 0.001), MP(b.x, b.up + lp, 0.001), MP(b.x, b.lo - lp, 0.001), MP(a.x, a.lo - lp, 0.001), LIPS, 0, 0, 2, 2, 0.006); quadG3(MP(a.x, a.up, 0.001), MP(b.x, b.up, 0.001), MP(b.x, b.lo, 0.001), MP(a.x, a.lo, 0.001), blk, 0, 0, 1, 1, 0.01);
+      quadG3(MP(a.x, a.up, 0.002), MP(b.x, b.up, 0.002), MP(b.x, t1(b), 0.002), MP(a.x, t1(a), 0.002), T.teeth, u0, 0, u1, 15.9, 0.014); quadG3(MP(a.x, t2(a), 0.002), MP(b.x, t2(b), 0.002), MP(b.x, b.lo, 0.002), MP(a.x, a.lo, 0.002), T.teeth, u0, 16, u1, 31.9, 0.014); }
+    if (J > 0.2) { const q = MP(0, S9[4].lo * 0.5 + S9[4].up * 0.5, 0.01); w.throat = [q.s[0], q.s[1], clamp((14 * J * KF.throat) / dep, 1.5, 16), q.s[2], J]; }                      // there is a fire down there
+    // hair: a shell over the skull, then the slabs of the fringe
+    GA.soft = 0.12; GA.base = 0.36; const RW2 = 6; let C0 = null; const capG = []; for (let r = 0; r <= RW2; r++) { const L = HCOL.map((d, i) => { const h = KF.line(d) - (i & 1 ? KF.jag : 0), y = mixn(KF.y0 - 0.002, h, Math.pow(r / RW2, 0.82)), q = hpos(d, clamp(y, -0.15, KF.y0 - 0.002), 1 + (KF.puff || 1) * (0.15 + (r === RW2 ? 0.05 : 0.045 * Math.sin((r / RW2) * Math.PI)))); if (Math.abs(d) > 95) q[0] *= 1.02; return V(q); }), v = 4 + (r / RW2) * 100; capG.push(L); if (C0 && !KF.round) for (let i = 0; i < HCOL.length - 1; i++) quadG3(C0.L[i], C0.L[i + 1], L[i + 1], L[i], T.hair, (i * 11) % 53, C0.v, ((i * 11) % 53) + 10.5, v); C0 = { L, v }; } if (KF.round) { gridLight(capG, to([0, 0.02, -0.02])); for (let r = 0; r < RW2; r++) for (let i = 0; i < HCOL.length - 1; i++) quadG3(capG[r][i], capG[r][i + 1], capG[r + 1][i + 1], capG[r + 1][i], T.hair, (i * 7) % 53, 4 + (r / RW2) * 100, ((i * 7) % 53) + 9, 4 + ((r + 1) / RW2) * 100); }
+    const t = w.pt || time; KF.fringe.forEach((f, k) => { const sg = Math.sign(f[0]), n = []; for (let i = 0; i <= 4; i++) { const u = i / 4, d = mixn(KF.part, f[0], Math.pow(u, 0.62)), y = mixn(KF.y0 - 0.016, f[1], Math.pow(u, 1.45)), q = hpos(d, y, 1 + (KF.puff || 1) * (0.18 + 0.06 * Math.sin(u * Math.PI) + (k % 3) * 0.008)), wv = Math.sin(t * 2.1 + k) * 0.004 * u * u; n.push([q[0] + wv + sg * u * u * 0.006, q[1], q[2] + 0.004 * u, f[2] * [0.45, 0.95, 1.05, 0.72, 0.06][i], (KF.round ? 0.014 : 0.009) * (1 - u * 0.7)]); } const s0 = n.map((q) => [...bpt(H, q[0] * KF.hx, (q[1] * KF.hy(q[1]) + 0.074) * KF.hs, q[2] * KF.hs + 0.006), q[3] * KF.hs, q[4] * KF.hs]); loftSkin(s0, H.X, KF.round ? 6 : 4, T.hair, [(k * 13) % 40, 6, ((k * 13) % 40) + 22, 118], wp); });
+    GA.soft = 0; GA.base = 0.34;
+  }
+  const LIPS = skinOf(2, 2, () => [112, 50, 48]), NOIR = skinOf(2, 2, () => [10, 3, 8]);
+  // ---- The skirt: one sheet, eighteen threads of cloth down from the hips, holes and all
+  function drawSkirt(w, p, B, T, wp, sp) {
+    const [sx0, sz0, sLen, N, sFl] = KF.skirt, M = 5, cN = wp(B.pel.o), t = w.pt || time, legs = ["R", "L"].map((n) => [B["th" + n].o, B["k" + n], B["fo" + n].o]), cols = []; for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), dir = [s, 0, c]; let q = bpt(B.pel, s * sx0, 0.03, c * sz0); const L = [q], st = sLen / M;
+      for (let j = 1; j <= M; j++) { const u = j / M, wv = Math.sin(t * 2.4 + a * 2 - u * 3) * 0.08 * u; let d = norm([dir[0] * (sFl - u * 0.12) + wv + p.flow[0] * 0.3 * u, -1 + clamp(p.flow[1], 0, 1) * 0.55 * u, dir[2] * (sFl - u * 0.12) + wv * 0.5 - sp * 0.7 * u + p.flow[2] * 0.12 * u]); let e = vadd(q, d, st);
+        for (const [h, kn, ft] of legs) { const y = e[1], hi = y > kn[1] || kn[1] > h[1] - 0.05, A = hi ? h : kn, Bk = hi ? kn : ft, len = vsub(Bk, A), l2 = dot(len, len) || 1e-6, k = clamp(dot(vsub(e, A), len) / l2, 0, 1), c0 = vadd(A, len, k), o = vsub(e, c0), m = Math.hypot(...o), R1 = KF.leg; if (m < R1 && (o[0] * dir[0] + o[2] * dir[2] > -0.03 || m < 0.03)) { const ps = vadd(c0, norm(vadd(vadd([0, 0, 0], dir), [0, kn[1] > h[1] - 0.1 ? 0.8 : 0, 0])), R1); e = ps; } } if (e[1] < 0.02) e = [q[0] + dir[0] * st * 0.8, 0.02, q[2] + dir[2] * st * 0.8]; L.push(e); q = e; } cols.push(L.map((q2) => gv(wp(q2)))); } if (KF.round) for (let i = 0; i < N; i++) for (let j = 0; j <= M; j++) { const a = cols[(i + N - 1) % N][j].p, b = cols[(i + 1) % N][j].p, c0 = cols[i][Math.max(0, j - 1)].p, d0 = cols[i][Math.min(M, j + 1)].p, v = cols[i][j]; let m = norm(cross(vsub(b, a), vsub(d0, c0))); if ((v.p[0] - cN[0]) * m[0] + (v.p[2] - cN[2]) * m[2] + m[1] * 0.02 < 0) m = [-m[0], -m[1], -m[2]]; cornerLight(v, m[0], m[1], m[2]); }
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = cols[i], b = cols[(i + 1) % N]; quadG3(a[j], b[j], b[j + 1], a[j + 1], T.cloth, (i / N) * 127, 54 + (j / M) * 72, ((i + 1) / N) * 127, 54 + ((j + 1) / M) * 72); }
+  }
+  // ---- Hair that is let down, the shawl, the bundle
+  function looseHair(w, p, B, T, wp) {
+    const H = B.hea, C0 = bpt(B.che, 0, 0.07, 0), t = w.pt || time, fl = p.flow; for (let i = 0; i < LOCKS.length; i++) { const [deg, y0, len, r0, st0] = LOCKS[i], q0 = hpos(deg, y0, 1.1), at = (q) => bpt(H, q[0] * KF.hx, (q[1] * KF.hy(q[1]) + 0.074) * KF.hs, q[2] * KF.hs + 0.006), n = []; let q = at(q0); const o = norm([q[0] - H.o[0], 0, q[2] - H.o[2]]), N = 8, st = len / N; n.push([q[0], q[1], q[2], r0 * 0.9, r0 * 0.6]); let pd = [o[0] * 0.4, -1, o[2] * 0.4];
+      for (let k = 1; k <= N; k++) { const u = k / N, wv = Math.sin(t * 1.9 + i * 1.3 - u * 4) * (0.07 + Math.hypot(...fl) * 0.13) * u; let d = norm([pd[0] * 0.55 + fl[0] * u + wv, -0.8 + fl[1] * u * 0.9, pd[2] * 0.55 + fl[2] * u * 0.95 + wv * 0.6]); pd = d; let e = vadd(q, d, st); const dx = e[0] - C0[0], dz = e[2] - C0[2], dy = e[1] - C0[1], rx = KF.sw + 0.035, rz = 0.145 + (KF.sw - 0.15), m = Math.hypot(dx / rx, dz / rz); if (dy < 0.13 && dy > -0.5 && m < 1) { const a = 1 / Math.max(m, 0.1); e = [C0[0] + dx * a, e[1], C0[2] + dz * a]; } if (e[1] < 0.025) e[1] = 0.025; const cu = 1 + 0.16 * Math.sin(u * 11 + i * 2); n.push([e[0], e[1], e[2], r0 * (1.15 - u * 0.75) * cu * (k === N ? 0.12 : 1), r0 * (0.8 - u * 0.5) * cu * (k === N ? 0.2 : 1)]); q = e; }
+      loftSkin(n, H.X, 6, T.hair, [st0, 8, st0 + 22, 126], wp); }
+  }
+  const LOCKS = []; for (let i = 0; i < 17; i++) { const s = i & 1 ? 1 : -1, u = (i >> 1) / 8; LOCKS.push([s * mixn(68, 174, u), mixn(0.02, 0.06, u), 0.56 + hash(i, 21) * 0.24, 0.031 + hash(i, 22) * 0.012, (i * 11) % 40]); }
+  function drawBundle(w, p, B, T, wp) {
+    GA.soft = 0.15; looseHair(w, p, B, T, wp); GA.soft = 0;
+    // a shawl over the shoulders, coming to pieces at the ends
+    const S9 = [["nec", 0, 0.01, -0.012, 0.07, 0.074], ["che", 0, 0.178, -0.012, 0.14, 0.098], ["che", 0, 0.12, -0.008, 0.196, 0.136], ["che", 0, 0.03, 0, 0.212, 0.156], ["che", 0, -0.05, 0, 0.215, 0.165]].map((n) => [...bpt(B[n[0]], n[1], n[2], n[3]), n[4], n[5]]); loftSkin(S9, B.che.X, 14, T.cloth, [0, 70, 127, 118], wp);
+    // what she carries. She has never once put it down
+    const c = bpt(B.che, -0.03, -0.0, 0.215), X = B.che.X, Y = B.che.Y, Z = B.che.Z, rk = Math.sin(time * 1.4) * 0.05, ax = norm([0, 1, 2].map((i) => X[i] * -0.9 + Y[i] * (0.42 + rk) + Z[i] * 0.12)), n = (u, dy, a, b) => [0, 1, 2].map((i) => c[i] + ax[i] * u + Y[i] * dy).concat([a, b]); loftSkin([n(-0.2, -0.01, 0.012, 0.012), n(-0.17, -0.006, 0.045, 0.042), n(-0.1, 0, 0.076, 0.066), n(-0.02, 0.004, 0.088, 0.076), n(0.06, 0.004, 0.08, 0.071), n(0.115, 0.004, 0.06, 0.057), n(0.155, 0.01, 0.064, 0.062), n(0.2, 0.014, 0.057, 0.056), n(0.23, 0.016, 0.034, 0.034), n(0.238, 0.016, 0.006, 0.006)], Y, 10, T.swad, [0, 0, 31, 63], wp);
+    const sw = Math.sin(time * 1.1) * 0.03, d0 = n(-0.05, -0.06, 0.05, 0.006); loftSkin([d0, [d0[0] + sw * 0.4, d0[1] - 0.12, d0[2] + 0.02, 0.04, 0.005], [d0[0] + sw, d0[1] - 0.26, d0[2] + 0.015, 0.012, 0.004]], X, 6, T.swad, [0, 10, 31, 60], wp);
+  }
+  function drawCinder() {
+    const w = cinder;
+    const dep = visible([w.x, w.y + 0.7, w.z], 1.4); if (dep < 0 || dep > 28) return; KF = SHE; const T = skins(), p = w.pose, B = bodyBones(p, KF.sw, KF.hw), { wp } = xform([w.x, w.y, w.z], w.a, KF.gk), pulse = 0.88 + 0.12 * Math.sin(time * 2.1) + 0.04 * Math.sin(time * 7.3), sp = (w.v || 0) * 0.14;
+    lightFor([w.x, w.y + 0.6, w.z], 1.9); GA.K = norm([-cam.r[0] * 0.5 - cam.f[0] * 0.62, 0.62, -cam.r[2] * 0.5 - cam.f[2] * 0.62]); GA.col = GLOWC; GA.rad = (KF.rad[0] + KF.rad[1] * p.eye[0]) * pulse; GL3.vis = 1 - clamp(1 - Math.exp(-Math.pow(dep / 17, 1.6)), 0, 0.96) * 0.85; GL3.e = (0.55 + 0.6 * pulse) * (KF.glowE || 1); GA.soft = 0; GA.base = 0.34;
+    for (const q of KF.model) for (const s of q[2] ? [1, -1] : [1]) { if (q.only && q.only !== s) continue; const c = bodyPart(q, B, s); loftSkin(c.nodes, c.ref, dep < 10 ? q.k : Math.min(q.k, 6), T[s > 0 && q.tr ? q.tr : q.t], q.r, wp); }
+    drawSkirt(w, p, B, T, wp, sp);
+    if (dep < 14) for (const s of [1, -1]) { const h = B["ha" + (s > 0 ? "R" : "L")], g = p.grip[s > 0 ? 0 : 1]; for (let j = 0; j < 5; j++) { const th = j === 4, x = th ? -s * 0.032 : (j - 1.5) * 0.0165, l = th ? 0.7 : 1.15 - Math.abs(j - 1.3) * 0.08, a1 = g * 1.1, a2 = g * 2.3, y0 = th ? -0.03 : -0.08, P1 = [x * 1.3, y0 - Math.cos(a1) * 0.042 * l, 0.004 + Math.sin(a1) * 0.042 * l], P2 = [P1[0] * 1.1, P1[1] - Math.cos(a2) * 0.055 * l, P1[2] + Math.sin(a2) * 0.055 * l]; loftSkin([[...bpt(h, x, y0, 0.004), KF.fing, KF.fing], [...bpt(h, ...P1), KF.fing, 0.009], [...bpt(h, ...P2), 0.0015, 0.0015]], h.X, KF.round ? 5 : 3, s > 0 && T.char && KF.burnt ? T.char : T.limb, [j * 8, 40, j * 8 + 8, 63], wp); } }
+    drawBundle(w, p, B, T, wp); drawHead(w, p, B, T, wp, dep);
+  }
+  // Soft light: behind her, so she stands dark-edged against it, and a little on the things that burn
+  function cinderGlow() {
+    const w = cinder;
+    const v = view([w.x, w.y + 0.85, w.z]); if (v[2] < 0.5 || v[2] > 26) return; const C = GLOWC, E = (0.45 + 0.55 * w.pose.eye[0]) * SHE.halo, B = bodyBones(w.pose, SHE.sw, SHE.hw), wp = xform([w.x, w.y, w.z], w.a, SHE.gk).wp, h = scr(wp(bpt(B.hea, 0, 0.1, 0))), b = scr(wp(B.che.o)), pu = 0.9 + 0.1 * Math.sin(time * 2.1), c = (k) => [C[0] * k, C[1] * k, C[2] * k];
+    glow(h[0], h[1], clamp(135 / v[2], 8, 105), c(120), 0.62 * E * pu, h[2] * 0.93); glow(b[0], b[1], clamp(190 / v[2], 8, 140), c(70), 0.5 * E * pu, b[2] * 0.9);
+    if (w.throat) { const q = w.throat; glow(q[0], q[1], q[2], [255, 120, 30], 0.75 * q[4], q[3] * 1.2); w.throat = null; }
+    for (const [x, y, r, z, k] of w.eyes) { glow(x, y, r * 2.2, [120, 40, 8], 0.5 * k, z * 1.12); glow(x, y, r * 0.8, [170, 110, 40], 0.45 * k, z * 1.12); } w.eyes.length = 0;
+  }
+
+  // =====================================================================
+  //  HER ROOM. A clock too tall for its corner, a dolls' house with somebody in, letter blocks, lit toadstools, paper moths
+  //  turning on threads. All of it is hers, and she is the only one who has ever been asked to play
+  // =====================================================================
+  let NTEX = null;
+  function toySkins() {
+    if (NTEX) return NTEX; const grain = (a, b) => (x, y) => mix3(a, b, clamp(vnoise(x * 0.5, y * 0.06) * 0.8 + vnoise(x * 1.7, y * 0.2) * 0.3, 0, 1));
+    const wd1 = grain([96, 58, 44], [26, 14, 20]);
+    const clock = skinOf(64, 64, (x, y) => { const u = (x - 31.5) / 31, v = (y - 31.5) / 31, r = Math.hypot(u, v), a = (Math.atan2(u, -v) / (Math.PI * 2)) * 12, f = Math.abs(a - Math.round(a)); if (r > 1) return null; if (r > 0.9) return [120, 84, 34]; let c = mix3([232, 214, 160], [150, 116, 70], smooth(0.2, 1, r) * 0.8 + vnoise(x * 0.2, y * 0.2) * 0.3); if (r > 0.66 && r < 0.84 && f < 0.1 + (Math.round(a) % 3 === 0 ? 0.08 : 0)) c = [32, 14, 18]; const d = segD(u, v, [-0.6, -0.5], [0.1, 0.15])[0]; if (d < 0.02) c = [50, 30, 30]; return [...c, 0.45]; });
+    const house = skinOf(64, 64, (x, y) => { let c = mix3([124, 96, 112], [58, 38, 60], vnoise(x * 0.3, y * 0.3) * 0.7 + (y & 7 ? 0 : 0.5)), e = 0; const wx = (x - 4) % 20, wy = (y - 6) % 28; if (wx > 2 && wx < 14 && wy > 3 && wy < 19 && y < 54) { const on = hash(Math.floor((x - 4) / 20), Math.floor((y - 6) / 28)) > 0.3; c = on ? [255, 190, 84] : [18, 12, 26]; e = on ? 0.95 : 0; if (on) { c = mix3([255, 206, 110], [226, 112, 40], clamp((wy - 4) / 15, 0, 1)); if (wx === 8 || wy === 11) c = mix3(c, [120, 50, 30], 0.45); } } return [...c, e]; });
+    const tile = skinOf(64, 64, (x, y) => { const r = Math.floor(y / 8), f = (x + (r & 1) * 5) % 10; return mix3([112, 40, 58], [34, 12, 30], (y % 8 > 5 || f < 1 ? 0.8 : 0) + hash(Math.floor((x + (r & 1) * 5) / 10), r) * 0.45); });
+    const letter = (ch, a, b) => skinOf(32, 32, (x, y) => { const g = FONT[ch], i = Math.floor((x - 6) / 4), j = Math.floor((y - 2) / 4), on = i >= 0 && i < 5 && j >= 0 && j < 7 && (g[j] >> (4 - i)) & 1, ed = x < 2 || y < 2 || x > 29 || y > 29; return on ? [30, 12, 20] : ed ? b : mix3(a, b, vnoise(x * 0.3, y * 0.3) * 0.7); });
+    const cap = skinOf(32, 32, (x, y) => { const s = [[8, 8, 4], [22, 12, 5], [14, 24, 4], [28, 27, 3]].some(([a, b, r]) => Math.hypot(x - a, y - b) < r); return s ? [250, 230, 210, 0.75] : [...mix3([206, 60, 70], [110, 22, 60], y / 32), 0.45]; }), stem = skinOf(8, 16, (x, y) => [...mix3([226, 210, 200], [120, 90, 120], y / 16), 0.2]), moth = skinOf(32, 32, (x, y) => { const u = x / 32, v = (y - 16) / 16; if (Math.abs(v) > 0.25 + u * 0.75 || Math.hypot(u - 0.35, v) > 0.95 - 0.12 * Math.sin(v * 9)) return null; const e = Math.hypot(u - 0.62, v + 0.1); return e < 0.1 ? [20, 12, 24] : e < 0.2 ? [230, 200, 130] : mix3([200, 190, 176], [96, 80, 100], clamp(u * 0.7 + vnoise(x, y) * 0.4, 0, 1)); });
+    return (NTEX = { wd1: skinOf(64, 64, wd1), clock, house, tile, cap, stem, moth, L: ["M", "A", "O", "V"].map((c, i) => letter(c, [[200, 160, 96], [150, 172, 150], [196, 120, 100], [150, 140, 180]][i], [[92, 52, 40], [48, 62, 66], [84, 36, 42], [52, 42, 78]][i])) });
+  }
+  function roomSolids() { for (const [x, z, a, b, h] of [[57.75, 60.05, 0.42, 0.3, 2.3], [59.05, 62.35, 0.3, 0.3, 0.52]]) solid(x - a, x + a, CF, CF + h, z - b, z + b); }
+  const TOADS = [[53.3, 63.75, 0.34, 0.15], [53.62, 63.5, 0.2, 0.1], [53.05, 64.1, 0.16, 0.08], [59.0, 65.75, 0.42, 0.18], [58.7, 66.0, 0.22, 0.11], [59.15, 65.3, 0.15, 0.08], [55.2, 71.2, 0.3, 0.14], [54.9, 71.5, 0.17, 0.09], [57.1, 62.0, 0.26, 0.12]];
+  function drawRoom() {
+    if (Math.hypot(cam.x - HOME.x, cam.z - HOME.z) > 21) return; const T = toySkins(); KF = TOY; GA.soft = 0; GA.base = 0.192; GA.rad = 0.18; GA.col = GLOWC; const dim = SHE.room; GA.K = norm([-cam.f[0] * 0.5 - cam.r[0] * 0.4, 0.7, -cam.f[2] * 0.5 - cam.r[2] * 0.4]);
+    const set = (x, y, z) => { const d = visible([x, y, z], 1.6); if (d < 0 || d > 20) return 0; lightFor([x, y, z], 2); GL3.vis = 1 - clamp(1 - Math.exp(-Math.pow(d / 15, 1.6)), 0, 0.95) * 0.9; GL3.e = dim; return d; };
+    const boxG = (at, x0, x1, y0, y1, z0, z1, t, o = {}) => { const V = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map((q) => gv(at(q))), F = [[7, 6, 5, 4], [2, 3, 0, 1], [6, 2, 1, 5], [3, 7, 4, 0], [3, 2, 6, 7]]; F.forEach((f, i) => { const q = o[i] || t; quadG3(V[f[0]], V[f[1]], V[f[2]], V[f[3]], q, 0, 0, q.w, q.h); }); };
+    const place = (x, y, z, yaw, tilt, k = 1) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(tilt), b = Math.sin(tilt); return (q) => { const X = q[0] * a - q[1] * b, Y = q[0] * b + q[1] * a; return [x + (X * c + q[2] * s) * k, y + Y * k, z + (-X * s + q[2] * c) * k]; }; };
+    // the clock leans
+    if (set(57.75, CF + 1.2, 60.05)) { const L = place(57.75, CF, 60.05, 0.06, 0.07 + Math.sin(time * 0.6) * 0.006), W1 = T.wd1; boxG(L, -0.34, 0.34, 0, 0.42, -0.22, 0.24, W1); boxG(L, -0.22, 0.22, 0.42, 1.6, -0.16, 0.17, W1); boxG(L, -0.36, 0.36, 1.58, 2.24, -0.2, 0.22, W1); const R = [[-0.42, 2.22, 0.24], [0.42, 2.22, 0.24], [0.1, 2.72, 0.05], [0.42, 2.22, -0.22], [-0.42, 2.22, -0.22]].map((q) => gv(L(q))); for (const [a, b] of [[0, 1], [1, 3], [4, 0]]) triG3(R[a], R[b], R[2], T.tile, 0, 40, 40, 40, 20, 0);
+      quadG3(...[[-0.29, 2.2, 0.232], [0.29, 2.2, 0.232], [0.29, 1.62, 0.232], [-0.29, 1.62, 0.232]].map((q) => gv(L(q))), T.clock, 0, 0, 64, 64, 0.01); const hd = (a, l, b) => { const x = Math.sin(a) * l, y = Math.cos(a) * l, u = Math.cos(a) * b, v = -Math.sin(a) * b, q = [[-u, 1.91 - v, 0.24], [u, 1.91 + v, 0.24], [x, 1.91 + y, 0.24]].map((q2) => gv(L(q2))); triG3(q[0], q[1], q[2], NOIR, 0, 0, 1, 0, 0, 1, 0.02); }, tm = Math.floor(time * 2) / 2; hd(tm * 0.5, 0.21, 0.016); hd(tm * 0.042 + 1, 0.13, 0.022);
+      const sw = Math.sin(time * Math.PI) * 0.16, pb = [Math.sin(sw) * 0.6, 1.5 - Math.cos(sw) * 0.62, 0.19], P1 = scr(L([0, 1.5, 0.19])), P2 = scr(L(pb)); quadG3(...[[-0.15, 1.5, 0.176], [0.15, 1.5, 0.176], [0.15, 0.62, 0.176], [-0.15, 0.62, 0.176]].map((q) => gv(L(q))), NOIR, 0, 0, 1, 1, 0.004); setRamp(RP.brass, RP.brass, 2); LL[0] = LL[1] = 0.6; hair(P1, P2, 1, 1, 1.02); dot2(L(pb), pk("#c89a48"), 0.1, 1.03); }
+    // the dolls' house, on a stranger's tomb
+    if (set(54.25, CF + 1.4, 61.25)) { const L = place(54.25, CF + 0.86, 61.25, 0.32, -0.05); boxG(L, -0.42, 0.42, 0, 0.72, -0.24, 0.24, T.house); const R = [[-0.48, 0.7, 0.29], [0.48, 0.7, 0.29], [0.4, 1.12, 0], [-0.4, 1.12, 0], [0.48, 0.7, -0.29], [-0.48, 0.7, -0.29]].map((q) => gv(L(q))); quadG3(R[3], R[2], R[1], R[0], T.tile, 0, 0, 64, 40); quadG3(R[2], R[3], R[5], R[4], T.tile, 0, 0, 64, 40); triG3(R[1], R[4], R[2], T.house, 0, 54, 64, 54, 32, 0); triG3(R[5], R[0], R[3], T.house, 0, 54, 64, 54, 32, 0); boxG(L, 0.18, 0.28, 0.86, 1.3, -0.12, -0.02, T.wd1); }
+    // blocks: somebody was spelling it
+    if (set(59.05, CF + 0.4, 62.35)) { const b = (x, y, z, a, i, s = 0.26) => { const L = place(x, y, z, a, 0, 1), q = T.L[i]; boxG(L, -s / 2, s / 2, 0, s, -s / 2, s / 2, q); }; b(59.18, CF, 62.45, 0.2, 0); b(58.88, CF, 62.25, -0.35, 1); b(59.05, CF + 0.26, 62.36, 0.05, 0); b(58.55, CF, 62.85, 0.8, 1); b(54.95, CF + 0.86, 61.0, 0.5, 2, 0.18); }
+    for (const [x, z, h, r] of TOADS) { if (!set(x, CF + h, z)) continue; const y = CF, q = Math.sin(time * 1.1 + x * 5) * 0.01, id = (v) => v; loftSkin([[x, y, z, r * 0.24, r * 0.24], [x + q, y + h * 0.5, z, r * 0.17, r * 0.17], [x + q * 2, y + h, z, r * 0.2, r * 0.2]], [1, 0, 0], 5, T.stem, [0, 0, 8, 16], id); loftSkin([[x + q * 2, y + h * 0.86, z, r * 0.7, r * 0.7], [x + q * 2, y + h * 0.82, z, r, r], [x + q * 2, y + h + r * 0.35, z, r * 0.74, r * 0.74], [x + q * 2, y + h + r * 0.62, z, r * 0.05, r * 0.05]], [1, 0, 0], 7, T.cap, [0, 31, 32, 0], id); }
+    for (let i = 0; i < 6; i++) { const x = 53.8 + hash(i, 31) * 5, z = 62 + hash(i, 32) * 7, y = CF + 1.75 + hash(i, 33) * 0.8 + Math.sin(time * 0.7 + i) * 0.03; if (!set(x, y, z)) continue; const a = time * (0.2 + hash(i, 34) * 0.3) * (i & 1 ? 1 : -1) + i, f = 0.35 + 0.3 * Math.sin(time * 1.6 + i * 2), c = Math.cos(a), s = Math.sin(a), k = 0.2; for (const sd of [-1, 1]) { const P = (u, v) => gv([x + (c * u * sd * Math.cos(f) + s * v) * k, y + u * Math.sin(f) * k, z + (-s * u * sd * Math.cos(f) + c * v) * k]); quadG3(P(0, -1), P(1, -1), P(1, 1), P(0, 1), T.moth, 0, 0, 32, 32); } setRamp(RP.bone, RP.bone, 4); LL[0] = 0.25; LL[1] = 0; const e = [x, CF + 3.65, z]; if (view(e)[2] > 0.3) hair(scr([x, y, z]), scr(e), 1, 0.7, 1.002); }
+  }
+  function roomLamps(cx, cz, out) {
+    const w = cinder, rm = SHE.room; if (Math.abs(w.x - cx) < 26 && Math.abs(w.z - cz) < 26) out.push({ x: w.x, y: w.y + 0.95, z: w.z, c: GLOWC, f: (SHE.lamp[0] + SHE.lamp[1] * w.pose.eye[0]) * (0.92 + 0.08 * Math.sin(time * 2.1)), soul: true, dim: true, green: true, k: 90 }); if (Math.hypot(HOME.x - cx, HOME.z - cz) > 26) return;
+    out.push({ x: 53.4, y: CF + 0.55, z: 63.9, c: [0.95, 0.24, 0.42], f: (0.42 + 0.05 * Math.sin(time * 1.3)) * rm, soul: true, dim: true, k: 91 }, { x: 58.9, y: CF + 0.6, z: 65.4, c: [0.6, 0.28, 0.85], f: (0.45 + 0.05 * Math.sin(time * 1.1 + 2)) * rm, soul: true, dim: true, k: 92 }, { x: 54.5, y: CF + 1.5, z: 62.0, c: [1, 0.6, 0.24], f: (0.5 + 0.03 * Math.sin(time * 7)) * (0.4 + 0.6 * rm), soul: true, dim: true, k: 93 });
+  }
+  // The colour of the page: shadows lean to violet near her. Looked up, one table per channel
+  const GRD = { k: -1, r: new Uint8Array(256), g: new Uint8Array(256), b: new Uint8Array(256) };
+  function roomGrade() {
+    const d = Math.min(Math.hypot(P.x - HOME.x, P.z - HOME.z), Math.hypot(P.x - cinder.x, P.z - cinder.z)), k = Math.round(smooth(17, 6, d) * 8) / 8; if (k <= 0) return;
+    if (GRD.k !== k) { GRD.k = k; const S = [[1.03, 1], [0.95, 0], [0.92, 6]]; ["r", "g", "b"].forEach((c, j) => { for (let v = 0; v < 256; v++) { const u = v / 255; GRD[c][v] = clamp(mixn(v, (u + (u * u * (3 - 2 * u) - u) * 0.35) * 255 * S[j][0] + S[j][1] * (1 - u) * (v > 0 ? 1 : 0.6), k), 0, 255); } }); }
+    const R = GRD.r, G2 = GRD.g, B = GRD.b; for (let i = 0, n = W * VH; i < n; i++) { const p = buf[i]; buf[i] = (255 << 24) | (B[(p >>> 16) & 255] << 16) | (G2[(p >>> 8) & 255] << 8) | R[p & 255]; }
+  }
+
+  // =====================================================================
+  //  HOW SHE SPENDS THE NIGHT. One small game after another, each with something to sing or to say (PLAYLIST). She never follows
+  //  him, never touches him and never minds him. If he sits and listens for a while she remembers that she had a playmate once: the
+  //  black stray in the graves (TOM, below). Each thing she then tells him is a little more use than the last: that he exists,
+  //  that he pulls the lid shut, and which room his purring came from.
+  //  ?seed=123 fixes the night's number, so the cat lies in the same grave every time
+  // =====================================================================
+  const HOME = { x: 56.4, z: 64.2, a: -2.4 };                      // where she sits
+  const POSES = {
+    // on her knees, rocking it
+    rock: (t) => { const r = S1(t * 1.05), sob = Math.pow(Math.max(0, S1(t * 0.41)), 5) * S1(t * 15) * 0.022; return wpose({ pel: [0, 0.32, -0.14 + r * 0.015], pr: [0.06 + r * 0.04, 0, r * 0.02], sp: [0.16 + r * 0.03, 0, 0], ch: [0.18 + sob, 0, -0.04], nk: [0.22, -0.1, -0.05], hd: [0.26 + sob * 1.5, -0.28, -0.24], hR: [0.0, 0.62, 0.3], hL: [-0.02, 0.56, 0.32], eR: [1, -0.6, -0.1], eL: [-1, -0.6, -0.1], fR: [0.15, 0.07, -0.44], fL: [-0.15, 0.07, -0.44], kR: [0.3, 0.1, 1], kL: [-0.3, 0.1, 1], jaw: [0.06 + Math.max(0, sob) * 6], eye: [0.3], grip: [0.55, 0.55], flow: [0, -0.1, 0.12] }); },
+    // a woman walking home with a child on her arm. That is all it is, until one sees her hand
+    walk: (t, w) => { const p = w.ph, a = w.amp, s = S1(p), c = Math.cos(p); return wpose({ pel: [s * 0.035 * a, 0.9 + Math.abs(c) * 0.03 * a, 0], pr: [0.06, s * 0.14 * a, s * 0.05 * a], sp: [0.06, 0, 0], ch: [0.05, -s * 0.12 * a, -s * 0.03], nk: [0.02, 0, 0], hd: [0.02, S1(t * 0.7) * 0.08, -0.22 + S1(t * 0.9) * 0.08], hR: [0.2 + S1(t * 1.6) * 0.04, 1.28 + S1(t * 2.1) * 0.04, 0.56], hL: [0.0, 1.1, 0.27], eR: [0.8, -0.8, -0.3], eL: [-1, -0.6, -0.1], fR: [0.09, 0.07 + Math.max(0, c) * 0.13 * a, s * 0.33 * a], fL: [-0.09, 0.07 + Math.max(0, -c) * 0.13 * a, -s * 0.33 * a], jaw: [0.16 + Math.max(0, S1(t * 1.9)) * 0.18], eye: [0.7], grip: [0.35, 0.6], flow: [0, 0.02, -0.35 * a] }); },
+    // hopscotch, one hand for balance. The stones have no numbers. She knows them anyway
+    skip: (t, w) => { const p = w.ph, a = w.amp, s = S1(p), c = Math.cos(p), hop = Math.abs(s) * 0.15 * a; return wpose({ pel: [s * 0.03 * a, 0.89 + hop, 0], pr: [0.08 * a, s * 0.22 * a, s * 0.08 * a], sp: [0.05, 0, 0], ch: [0.03, -s * 0.24 * a, -s * 0.07 * a], nk: [-0.04, 0, 0], hd: [-0.08, S1(t * 1.3) * 0.12, 0.24 * S1(p * 0.5 + t * 0.6)], hR: [0.5 + 0.05 * s, 1.12 - s * 0.2 * a, 0.12 + c * 0.1 * a], hL: [0.0, 1.1 + hop * 0.6, 0.27], eR: [0.7, -0.6, -0.6], eL: [-1, -0.6, -0.1], fR: [0.08, 0.07 + Math.max(0, c) * 0.34 * a + hop * 0.6, s * 0.3 * a], fL: [-0.08, 0.07 + Math.max(0, -c) * 0.34 * a + hop * 0.6, -s * 0.3 * a], jaw: [0.1], eye: [0.85], grip: [0.2, 0.6], flow: [0, 0.18 * a, -0.45 * a] }); },
+    // round and round, with the only partner she has
+    twirl: (t) => { const s = S1(t * 2.03), c = Math.cos(t * 2.03), b = Math.abs(S1(t * 3.04)); return wpose({ pel: [s * 0.05, 0.9 + b * 0.05, 0], pr: [0, 0, s * 0.05], sp: [-0.04, 0, -s * 0.05], ch: [-0.08, 0, s * 0.06], nk: [-0.06, 0, 0.05], hd: [-0.14, 0.1, 0.16 + s * 0.12], hR: [0.56, 1.36 + s * 0.08, 0.08 + c * 0.06], hL: [0.02, 1.12, 0.27], eR: [0.5, -0.8, -0.5], eL: [-1, -0.6, -0.1], fR: [0.1, 0.07 + Math.max(0, s) * 0.1, 0.06 + c * 0.08], fL: [-0.1, 0.07 + Math.max(0, -s) * 0.1, -0.06 - c * 0.08], jaw: [0.1], eye: [0.6], grip: [0.15, 0.6], flow: [0.3, 0.22, -0.3] }); },
+    // face to the clock, hand over her eyes. No peeping
+    count: (t) => { const n = S1(t * 2.6); return wpose({ pel: [0, 0.9, 0], pr: [0.03, 0, 0], sp: [0.05, 0, 0], ch: [0.12, 0, n * 0.04], nk: [0.12, 0, 0], hd: [0.12, 0, n * 0.1], hR: [0.03, 1.55, 0.3], hL: [0.0, 1.1, 0.27], eR: [1, -0.4, 0.3], eL: [-1, -0.6, -0.1], fR: [0.08, 0.07 + Math.max(0, n) * 0.05, 0.03], fL: [-0.08, 0.07, 0], jaw: [0.08], eye: [0.02], grip: [0.12, 0.6] }); },
+    // bent over a stone bed, looking for somebody
+    peer: (t, w) => { const s = S1(t * 0.9), r = smooth(0.3, 1.4, w.t); return wpose({ pel: [s * 0.03, 0.87, -0.16 * r], pr: [0.42 * r, s * 0.08, 0], sp: [0.2 * r, 0, 0], ch: [0.12 * r, s * 0.14, 0], nk: [-0.12, 0, 0], hd: [-0.1, s * 0.3, 0.14], hR: [0.26, 0.82, 0.5 * r + 0.1], hL: [0.0, mixn(1.1, 0.96, r), mixn(0.27, 0.42, r)], eR: [0.8, 0.2, -0.6], eL: [-1, -0.6, -0.1], fR: [0.12, 0.07, 0.08], fL: [-0.12, 0.07, -0.18], jaw: [0.1], eye: [0.9], grip: [0.3, 0.6] }); },
+    // standing, telling him something
+    talk: (t, w) => { const s = S1(t * 1.15), g = S1(t * 2.3); return wpose({ pel: [s * 0.025, 0.91, 0], pr: [0.03, w.look * 0.15, s * 0.03], sp: [0.05, 0, 0], ch: [0.06, w.look * 0.25, 0], nk: [0.06, w.look * 0.3, 0], hd: [0.12, w.look * 0.4, -0.2 + s * 0.12], hR: [0.3 + g * 0.04, 1.12 + g * 0.06, 0.4], hL: [0.0, 1.1, 0.27], eR: [0.8, -0.8, -0.3], eL: [-1, -0.6, -0.1], fR: [0.09, 0.07, 0.05], fL: [-0.09, 0.07, -0.04], jaw: [0.08], eye: [0.9], grip: [0.2, 0.6] }); },
+  };
+  // What is sung and said, one string for every line that is marked in her score (cinderKit). NOTES: the ones without words, in seconds
+  const LYRIC = {
+    lull: ["SLEEP, LITTLE EMBER, THE NIGHT IS WARM ENOUGH.", "HUSH, LITTLE EMBER, THE DARK IS DEEP AND SOFT."],
+    stones: ["ONE FOR THE CANDLE, TWO FOR THE STONE,", "THREE FOR THE LITTLE ONE SLEEPING ALONE.", "FOUR FOR THE EMBER, FIVE FOR THE COAL,", "SIX FOR THE BLACK CAT WHO CRAWLED DOWN A HOLE."],
+    ashes: ["ROUND AND ROUND THE EMBERS GO,", "SOFT AS FEATHERS, GREY AS SNOW.", "ROUND AND ROUND AND DOWN THEY FALL.", "HUSH, MY LITTLE ONE. THAT IS ALL."],
+    puss: ["BLACK CAT, BLACK CAT, WHERE DO YOU LIE?", "UNDER THE LID WHERE THE DEAD GO BY.", "BLACK CAT, BLACK CAT, WHAT DO YOU DREAM?", "MILK AND A MOON AND A SILVER STREAM."],
+    greet: ["OH! A LITTLE ONE. WITH FOUR FEET.", "SIT, SIT. YOU ARE JUST IN TIME FOR EVERYTHING."], caps: ["THE TOADSTOOLS TALK ABOUT ME WHEN I SLEEP.", "SO I DO NOT SLEEP. THAT TEACHES THEM."], queen: ["I AM THE QUEEN OF THIS ROOM.", "THAT IS WHY NOBODY ELSE IS IN IT."], skulls: ["THE SKULLS ARE SUCH GOOD LISTENERS.", "THEY NEVER INTERRUPT. NOT ONCE."], clock: ["THE CLOCK SAYS IT IS SUPPER TIME.", "IT HAS SAID SO FOR A HUNDRED YEARS. I AM SO FULL."],
+    count: ["ONE... TWO... THREE... FOUR...", "READY OR NOT, HERE I COME!"], nobody: ["NOBODY. I WIN AGAIN."],
+    stray: ["THERE WAS A BLACK STRAY. WE PLAYED IN THE GRAVES, HE AND I.", "HE HID. I COUNTED TO A HUNDRED. HE NEVER CAME OUT."], peer: ["PUSS? PUSS, PUSS?", "NO. ONLY BONES IN THIS ONE."], lid: ["HE PULLS THE LID SHUT. HE SAYS THE DRAUGHT TICKLES.", "TRY THE BEDS, ONE BY ONE. HE COUNTS THAT AS PLAYING."],
+    east: ["I HEARD HIM PURR LAST NIGHT.", "EAST. THE BIG COLD ROOM WITH THE MANY BEDS."], south: ["HE IS NOT FAR.", "SOUTH, WHERE THE ROOM IS SMALL AND THE BEDS STAND CLOSE."], deep: ["HE WENT A LONG WAY OFF.", "SOUTH AND EAST, PAST THE STONE FACES."], stair: ["HE LIKES THE PAINTED STAIR.", "FAR SOUTH. ONLY TWO BEDS THERE."],
+    found: ["THERE YOU ARE! YOU HID TOO WELL.", "TAKE HIM TO THE SKULL THAT TALKS. HE LOVES A RIDDLE."], bye: ["HE IS WITH THE SKULL? GOOD. HE ALWAYS GUESSES FISH.", "THEY WILL BOTH WIN. I LET THEM."],
+  }, NOTES = { hum: 11, croon: 7, weep: 6 };
+  const PLAYLIST = [["skip", "stones"], ["rock", "hum"], ["walk", "caps"], ["count", "count"], ["twirl", "ashes"], ["walk", "queen"], ["rock", "lull"], ["walk", "skulls"], ["rock", "croon"], ["skip", "stones"], ["walk", "clock"], ["rock", "weep"], ["twirl", "hum"]];
+  const SPOTS = { count: [57.75, 61.2, Math.PI], peer: [54.3, 67.2, 0] }, PACE = { walk: 0.95, skip: 1.7, count: 1.5, peer: 1.3, rock: 1.1, twirl: 1.2 };
+  const cinder = { x: HOME.x, z: HOME.z, y: CF, a: HOME.a, form: 1, eyes: [], mode: "rock", t: 0, ph: 0, amp: 0, v: 0, look: 0, los: false, losT: 0, act: null, n: 0, heard: 0, since: 0, line: null, snd: null, met: false, grief: false, found: false, bye: false, mouth: 0, then: null, wait: 0, idle: 0, to: null, pl: -1 };
+  cinder.pose = cinder.from = POSES.rock(0);
+
+  // ---- Her voice, worked out in a second thread the first time anyone comes near. Kept in 16 bits, made into a buffer when it is wanted
+  const VOICE = { got: {}, asked: new Set(), wk: null };
+  function askVoice() {
+    if (!Snd.ac || VOICE.asked.has(TOM.room)) return; const all = ["stones", "hum", "greet", "caps", "count", "nobody", "stray", "ashes", "queen", "lull", "peer", "lid", TOM.room, "skulls", "puss", "croon", "clock", "found", "weep", "bye"].filter((n) => !VOICE.asked.has(n)); for (const n of all) VOICE.asked.add(n);
+    const pack16 = (f) => { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) o[i] = f[i] * 32000; return o; };
+    try { if (!VOICE.wk) { VOICE.wk = new Worker(URL.createObjectURL(new Blob([`${cinderKit}; const K = cinderKit(), pack16 = ${pack16}; onmessage = (e) => { for (const n of e.data) { const q = K.make(n, 26000), l = pack16(q.l), r = pack16(q.r); postMessage([n, { l, r, cues: q.cues, mouth: q.mouth, words: q.words }], [l.buffer, r.buffer, q.mouth.buffer]); } };`], { type: "text/javascript" }))); VOICE.wk.onmessage = (e) => { VOICE.got[e.data[0]] = e.data[1]; }; } VOICE.wk.postMessage(all); }
+    catch (e) { const K = cinderKit(); let k = 0; const go = () => { if (k >= all.length) return; const n = all[k++], q = K.make(n, 26000); VOICE.got[n] = { l: pack16(q.l), r: pack16(q.r), cues: q.cues, mouth: q.mouth, words: q.words }; setTimeout(go, 60); }; go(); }
+  }
+  function cinderHears(w) { const d = Math.hypot(w.x - cam.x, w.z - cam.z), wall = w.los ? 0 : 1; return [clamp(1.12 - d / 26, 0, 1) ** 1.4 * (wall ? 0.75 : 1), pan(w), clamp((wall ? 1500 : 9500) - d * 90, 500, 9500)]; }
+  function hushNow(w) { if (w.snd) w.snd.stop(0.12); w.snd = null; w.line = null; }
+  function speakLine(w, n) {                                       // one voice at a time. With the sound off, or not worked out yet, the words still come, at a reader's pace
+    hushNow(w); const b = VOICE.got[n], T = LYRIC[n] || [], read = (s) => 1.3 + s.length * 0.075, L = { n, t: 0, i: 0, b: null, k: T.length && n !== "lull" ? 0.85 : 0.72 };
+    if (b && Snd.ac) { const q = Snd.ac.createBuffer(2, b.l.length, 26000); for (const [c, a] of [[0, b.l], [1, b.r]]) { const f = q.getChannelData(c); for (let i = 0; i < a.length; i++) f[i] = a[i] / 32000; } const [v, pn, f] = cinderHears(w); w.snd = Snd.sample(q, v * L.k, pn, f); L.b = b; L.cues = b.cues; L.end = b.words + 0.3; }
+    else { let at = 0.3; L.cues = T.map((s) => { const c = at; at += read(s); return c; }); L.end = T.length ? at : NOTES[n] || 6; } w.line = L;
+  }
+  function stepLine(w, dt, d) {
+    const L = w.line; w.mouth += ((L && L.b ? Math.min(1, (L.b.mouth[Math.max(0, Math.floor((L.t - 0.02) * 30))] || 0) * 1.5) : L && LYRIC[L.n] ? 0.35 + 0.35 * Math.sin(L.t * 13) : 0) - w.mouth) * Math.min(1, dt * 22);
+    if (w.snd) { const [v, pn, f] = cinderHears(w); w.snd.set(v * (L ? L.k : 0.7), pn, f); if (Snd.ac.currentTime > w.snd.end) w.snd = null; }
+    if (!L) return; L.t += dt; const T = LYRIC[L.n]; if (T && L.i < T.length && L.t >= L.cues[L.i]) { const more = L.i + 1 < T.length; if (d < 15) say(T[L.i], Math.max(1.6, (more ? L.cues[L.i + 1] : L.end) - L.t + (more ? 0 : 0.7))); L.i++; } if (L.t > L.end) w.line = null;
+  }
+
+  // ---- The way through the tunnels, on the map of letters. She uses it, and so does the cat
+  function tunnelWay(x, z, tx, tz) {
+    const c = (v) => Math.floor(v / KS), i0 = c(x), j0 = c(z), i1 = c(tx), j1 = c(tz), N = KN; if (i0 === i1 && j0 === j1) return [tx, tz]; if (!ca(i1, j1)) return null; const seen = new Uint8Array(N * N), q = [[i1, j1]]; seen[j1 * N + i1] = 1;
+    for (let h = 0; h < q.length; h++) { const [i, j] = q[h]; for (const [a, b] of SIDES) { const u = i + a, v = j + b; if (u === i0 && v === j0) return [(i + 0.5) * KS, (j + 0.5) * KS]; if (u < 0 || v < 0 || u >= N || v >= N || seen[v * N + u] || !ca(u, v)) continue; seen[v * N + u] = 1; q.push([u, v]); } } return null;
+  }
+  function walkTo(w, tx, tz, v, dt) {
+    w.los2 = (w.los2 || 0) - dt; if (w.los2 < 0) { w.los2 = 0.15; const d = Math.hypot(tx - w.x, tz - w.z); w.clear = d < 13 && seeThrough(w.x, w.y + 0.45, w.z, tx, w.y + 0.45, tz) && seeThrough(w.x, w.y + 1.2, w.z, tx, w.y + 1.2, tz); w.way = w.clear ? null : tunnelWay(w.x, w.z, tx, tz); }
+    const g = w.way || [tx, tz], ox = w.x, oz = w.z; moveTo(w, g[0], g[1], v, dt, 4, 0.32); const gy = groundAt(w.x, w.z, w.y, 0.35); if (gy > -90) w.y += (gy - w.y) * Math.min(1, dt * 12); w.ph += Math.hypot(w.x - ox, w.z - oz) * (w.mode === "skip" ? 3.9 : 3.5); w.v = Math.hypot(w.x - ox, w.z - oz) / Math.max(1e-3, dt);
+  }
+  // An open piece of her floor, in sight of where she stands
+  function spotFor(w, far) { for (let n = 0; n < 40; n++) { const x = rnd(50.2, 61.9), z = rnd(60.6, 72.4), d = Math.hypot(x - w.x, z - w.z); if (d < far || d > 7.5 || solidHere(x, z, CF, 0.5) || Math.hypot(x - P.x, z - P.z) < 0.8 || !seeThrough(w.x, CF + 0.4, w.z, x, CF + 0.4, z)) continue; return [x, z]; } return [HOME.x, HOME.z]; }
+  const mood = (w, m) => { if (w.mode === m) return; w.from = w.pose; w.mode = m; w.t = 0; };
+  function begin(w, game, line) { w.act = { game, line, go: SPOTS[game] || (game === "rock" ? [HOME.x, HOME.z, HOME.a] : game === "twirl" ? spotFor(w, 0) : null), t: 0, at: false, said: false, over: 0 }; w.n++; w.to = null; }
+  // What next? Something about the cat, if he has been listening long enough; otherwise whatever is next on her list
+  function nextGame(w, near) {
+    w.since++; if (near && !w.met) { w.met = true; begin(w, "talk", "greet"); return; }
+    if (TOM.st > 0) w.then = null;
+    if (near && TOM.st === 0) {
+      const tell = (n, ...g) => { TOM.told = n; w.since = 0; begin(w, ...g); store(); };
+      if (w.then) { const g = w.then; w.then = null; w.since = 0; begin(w, ...g); return; }
+      if (TOM.told === 0 && w.heard > 30 && w.since > 2) { tell(1, "talk", "stray"); return; }
+      if (TOM.told === 1 && w.since > 1) { tell(2, "peer", "peer"); w.then = ["talk", "lid"]; return; }
+      if (TOM.told > 1 && w.since > (TOM.told === 2 ? 0 : 5)) { tell(3, "talk", TOM.room); return; }
+      if (TOM.told > 0 && w.n % 4 === 0) { begin(w, "walk", "puss"); return; }
+    }
+    if (near && TOM.st === 1 && !w.found && Math.hypot(TOM.x - w.x, TOM.z - w.z) < 12) { w.found = true; begin(w, "talk", "found"); return; }
+    if (near && TOM.st === 3 && !w.bye) { w.bye = true; begin(w, "talk", "bye"); return; }
+    w.pl = (w.pl + 1) % PLAYLIST.length; begin(w, ...PLAYLIST[w.pl]);
+  }
+  function stepCinder(dt) {
+    const w = cinder, dx = P.x - w.x, dz = P.z - w.z, d = Math.hypot(dx, dz), dy = Math.abs(P.y - w.y), here = dy < 2.6 && !P.dead; if (d < 34) askVoice(); w.t += dt; w.losT -= dt; if (w.losT < 0) { w.losT = 0.12; w.los = d < 24 && dy < 3 && seeThrough(w.x, w.y + 1.1, w.z, P.x, P.y + 0.45, P.z); }
+    stepAir(w, dt, d); stepLine(w, dt, d); const near = here && d < 11 && (w.los || d < 5); if (near) w.heard += dt;
+    if (near && w.los && !w.grief && !G.msg) { w.grief = true; say("SHE CARRIED IT OUT. SHE WAS NOT QUICK ENOUGH.", 4.4); w.wait = 4.5; if (!w.line) w.act = null; }
+    if (d > 40 && !w.line) { w.act = null; return; }               // nobody to hear it: she waits where he left her
+    if (near && !w.met && w.act && !w.line) w.act = null;          // company! Whatever it was can wait
+    w.wait -= dt; if (!w.act && w.wait < 0 && (VOICE.got.stones || !Snd.ac || (w.idle += dt) > 9)) nextGame(w, near);
+    const A = w.act; let v = 0; const turn = (a, r = 3) => { const e = wrapPi(a - w.a); w.a += clamp(e, -dt * r, dt * r); return Math.abs(e); };
+    if (A) {
+      A.t += dt; const speakNow = () => { if (!A.said) { A.said = true; speakLine(w, A.line); } };
+      if (A.go && !A.at) {                                         // on her way to where this game is played
+        const q = Math.hypot(A.go[0] - w.x, A.go[1] - w.z);
+        if (q < 0.22 || A.t > 14) { if (q < 0.5) { w.x += (A.go[0] - w.x) * Math.min(1, dt * 5); w.z += (A.go[1] - w.z) * Math.min(1, dt * 5); } w.v = 0; if (A.go[2] === undefined || turn(A.go[2]) < 0.06) { A.at = true; A.t = 0; mood(w, A.game); } } else { mood(w, "walk"); walkTo(w, A.go[0], A.go[1], PACE[A.game] || 1, dt); v = w.v; }
+      } else if (A.game === "walk" || A.game === "skip") {
+        mood(w, A.game); w.stuck = w.v < 0.2 ? (w.stuck || 0) + dt : 0; if (!w.to || Math.hypot(w.to[0] - w.x, w.to[1] - w.z) < 0.45 || w.stuck > 0.9) { w.to = spotFor(w, 2); w.stuck = 0; }
+        if (d > 0.8 || Math.abs(wrapPi(Math.atan2(dx, dz) - w.a)) > 1) { walkTo(w, w.to[0], w.to[1], PACE[A.game], dt); v = w.v; } else { w.v = 0; turn(Math.atan2(w.to[0] - w.x, w.to[1] - w.z)); }        // a cat in the way: she goes round him
+        if (A.t > 0.8) speakNow();
+      } else {
+        mood(w, A.over ? "talk" : A.game); w.v = 0; if (A.game === "twirl") w.a = wrapPi(w.a + dt * 1.9 * smooth(0, 1.5, A.t)); else if (A.game === "talk") turn(Math.atan2(dx, dz), 2.4); else if (A.over) turn(A.over > 1.6 ? -1.25 : 1.1, 2.6);
+        if (A.t > (A.game === "talk" ? 0.7 : 1.2)) speakNow();
+        if (A.game === "count" && A.said && !w.line && A.over < 2.6) { A.over += dt; if (A.over >= 2.6) speakLine(w, "nobody"); }       // she turns round, looks left, looks right. There is nobody
+      }
+      if (A.said && !w.line && A.t > 2 && (A.game !== "count" || A.over >= 2.6)) { w.act = null; w.wait = 0.8 + Math.random() * 1.6; }
+    } else w.v = 0;
+    w.amp += (clamp(v / (w.mode === "skip" ? 1.3 : 1.1), 0, 1) - w.amp) * Math.min(1, dt * 6); w.look += ((d < 9 && w.mode === "talk" && A && !A.over ? clamp(-wrapPi(Math.atan2(dx, dz) - w.a), -1.3, 1.3) : 0) - w.look) * Math.min(1, dt * 2.4);
+    const mx = wmix(w.from, POSES[w.mode](w.mode === "rock" ? w.t : time, w), smooth(0, w.mode === "rock" || w.from.pel[1] < 0.6 ? 1.6 : 0.8, w.t)); w.pose = w.line || w.mouth > 0.02 ? Object.assign({}, mx, { jaw: [Math.max(mx.jaw[0] * 0.4, w.mouth * (w.line && w.line.n === "hum" ? 0.12 : 0.5))] }) : mx;
+    if (here && d < 0.5 && d > 1e-3) { P.x += (dx / d) * (0.5 - d); P.z += (dz / d) * (0.5 - d); pushOut(P, CATC, BODY.step, BODY.h); }       // her skirt gives way, and so does he
+  }
+  // what drifts in her air, where her eyes go, when she blinks; and the clock
+  function stepAir(w, dt, d) {
+    if (d > 26) return; const lost = w.mode === "rock" || w.mode === "count", sees = !lost && (d < 6 || w.mode === "talk"); w.pt = time; w.nb = (w.nb || 2) - dt; if (w.nb < 0) w.nb = 1.6 + Math.random() * 4; w.blinkK = w.nb < 0.16 ? 1 - Math.abs(w.nb - 0.08) / 0.08 : 0;
+    const e = clamp(wrapPi(Math.atan2(P.x - w.x, P.z - w.z) - w.a), -0.7, 0.7), E = w.gaze || (w.gaze = [0, 0]); E[0] += ((sees ? -e : Math.sin(time * 0.4) * 0.15) - E[0]) * Math.min(1, dt * 9); E[1] += ((sees ? clamp(0.5 - d * 0.06, 0.05, 0.4) : lost ? 0.45 : 0.1) - E[1]) * Math.min(1, dt * 7);
+    if (Math.random() < dt * (w.mode === "twirl" || w.mode === "skip" ? 14 : 7)) { const ash = Math.random() < 0.62; parts.push({ x: w.x + rnd(-0.35, 0.35), y: w.y + rnd(0.2, 1.4), z: w.z + rnd(-0.35, 0.35), vx: rnd(-0.12, 0.12), vy: ash ? rnd(-0.12, 0.1) : rnd(0.1, 0.4), vz: rnd(-0.12, 0.12), life: rnd(0.8, 2.4), c: pk(ash ? "#5a5452" : ["#ff8a30", "#c04a1c"][(Math.random() * 2) | 0]), g: 0 }); }
+    if (Math.hypot(P.x - HOME.x, P.z - HOME.z) < 14 && Math.random() < dt * 9) parts.push({ x: rnd(53, 60), y: CF + rnd(0.1, 2.4), z: rnd(61, 71), vx: rnd(-0.06, 0.06), vy: rnd(-0.03, 0.09), vz: rnd(-0.06, 0.06), life: rnd(2, 4), c: pk("#7a4a68"), g: 0 });
+    w.tick0 = (w.tick0 || 0) - dt; if (w.tick0 < 0) { w.tick0 = 1; const q = Math.hypot(P.x - 57.75, P.z - 60); if (q < 15) Snd.fx("clink", 0.3 * clamp(1 - q / 15, 0, 1) * ((w.tk = !w.tk) ? 1 : 0.6), pan({ x: 57.75, z: 60 })); }
+  }
+  function cinderReset() { const w = cinder; hushNow(w); Object.assign(w, { x: HOME.x, z: HOME.z, y: CF, a: HOME.a, mode: "rock", t: 0, v: 0, amp: 0, act: null, n: 0, heard: 0, since: 0, pl: -1, met: false, grief: false, found: false, bye: false, then: null, wait: 0, idle: 0, to: null }); w.pose = w.from = POSES.rock(time); }
+
+  // =====================================================================
+  //  TOM. The low-poly one (ALLEY TUFTS), asleep in one of the shut graves (BEDS). Which one is decided by the night's seed, so it is
+  //  another every time a night begins, and the same again when that night is continued. Nothing gives him away: he is not drawn and
+  //  makes no sound until somebody has moved the lid. Then he is up like a jack-in-the-box. He follows the cat who found him, talks of
+  //  riddles, and stays for good once he has been led to the Riddler's chamber. Everything he says is one plain meow; the rest is subtitles.
+  //    st: 0 asleep, unseen   1 awake, following   2 meeting the Riddler   3 at home in the chamber    told: how much Cinder has let slip (0-3)
+  // =====================================================================
+  const tomSay = (t, d = 4.5, k = 0.92) => { Snd.fx("meow", k, pan(TOM)); say("MEOW. (" + t + ")", d); };
+  const ringAt = (a, r) => [COURT.x + Math.sin(a) * r, COURT.z + Math.cos(a) * r];
+  function hideTom(seed, told, st) {
+    const r = rng(seed ^ 0x7043a7); r(); const g = BEDS[Math.floor(r() * BEDS.length)], at = st > 1 ? ringAt(-1.9, 10) : st ? [g.x + (g.long ? 0 : 1.05), g.z + (g.long ? 1.05 : 0)] : [g.lx, g.lz]; for (const k of ["wet", "still", "way", "wayT", "paw", "away", "asks", "retort", "ri"]) TOM[k] = 0;
+    Object.assign(TOM, { st, told: told | 0, seed, grave: g, room: g.room, x: at[0], y: CF, z: at[1], a: g.la, v: 0, amp: 0, run: 0, air: 0, sit: 0, loaf: 0, pawK: 0, crouch: 0, wig: 0, stretch: 0, t: st ? 10 : 0, go: 0, hop: null, said: st ? 2 : 0, talkT: 3, ans: 0, hy: 0, act: "sit", actT: 2, to: null }); TOM.crumbs.length = 0;
+  }
+  function wakeTom() {                                             // the lid is off. Up he comes
+    const T = TOM, g = T.grave, dx = P.x - g.x, dz = P.z - g.z, d = Math.hypot(dx, dz) || 1; Object.assign(T, { st: 1, t: 0, x: g.lx, y: CF - 0.7, z: g.lz, a: g.la, sit: 0, air: 1, vy: 1, talkT: 6 }); Snd.fx("jump"); for (let i = 0; i < 5; i++) puff(g.lx + rnd(-0.3, 0.3), CF + 0.7, g.lz + rnd(-0.3, 0.3), 3); tomSay("FOUND ME! IS IT MY TURN TO COUNT?", 4.6, 1.05); store();
+    if (LV === CAT && d < 6) { G.shake = Math.max(G.shake || 0, 0.3); P.idle = 0; if (d < 3 && !P.air && !P.dead) { P.vx = (dx / d) * 2.2; P.vz = (dz / d) * 2.2; P.vy = 2.6; P.air = true; P.dj = false; P.leap = false; P.press = false; P.fell = P.y; } }
+  }
+  function tomWalk(T, x, z, v, dt) {                               // one step of his own legs, over whatever a cat can jump
+    const dx = x - T.x, dz = z - T.z, d = Math.hypot(dx, dz), k = Math.min(v * dt, d); if (d > 0.02) T.a += clamp(wrapPi(Math.atan2(dx, dz) - T.a), -dt * 9, dt * 9); if (d > 1e-4) { T.x += (dx / d) * k; T.z += (dz / d) * k; }
+    const g = groundAt(T.x, T.z, T.y, 1.25); if (g > -90) T.y += (g - T.y) * Math.min(1, dt * (Math.abs(g - T.y) > 0.35 ? 9 : 16)); T.v = v; return d - k;
+  }
+  function tomSeek(T, dt) {                                        // he has lost sight of the other cat: by the map, not by the paw prints
+    let g = [P.x, P.z]; T.wayT = (T.wayT || 0) - dt; if (T.wayT < 0) { T.wayT = 0.2; T.way = Math.hypot(g[0] - T.x, g[1] - T.z) < 9 && seeThrough(T.x, T.y + 0.25, T.z, g[0], T.y + 0.25, g[1]) && seeThrough(T.x, T.y + 0.6, T.z, g[0], T.y + 0.6, g[1]) ? null : tunnelWay(T.x, T.z, g[0], g[1]); } if (T.way) g = T.way;
+    tomWalk(T, g[0], g[1], 5.4, dt);          // from square to square there are no walls, only tombs, and those he goes over
+  }
+  // On the way: the first three in this order, the others now and then
+  const TOMTALK = ["SHE COUNTED TO A HUNDRED. I FELL ASLEEP AT NINE.", "I LIKE TO PLAY. HIDING IS GOOD. RIDDLES ARE BETTER.", "SOMEBODY ASKS RIDDLES DOWN HERE. I HEARD HIM THROUGH THE LID. TAKE ME TO HIM?", "WHAT HAS FOUR LEGS AND FOLLOWS YOU? NO, GUESS.", "IS IT FAR TO THE ONE WHO ASKS?", "YOU GO FIRST. I AM RIGHT BEHIND YOU."];
+  const TOMHERE = ["GO ON. I AM WINNING.", "HE ASKED ME A HARD ONE. I SAID FISH.", "BRING BACK SOMETHING THAT ROLLS."];      // at home, when he is spoken to
+  const GUESS = [["IS IT A FISH?", "NO."], ["A FISH. IT IS A FISH.", "IT IS NEVER A FISH."], ["TWO FISH?", "I HAD PEACE HERE ONCE. A THOUSAND YEARS OF IT."], ["I KNOW! I KNOW! ... I FORGOT.", "CLOSER THAN THE FISH."]];
+  function stepTom(dt) {
+    const T = TOM; if (T.st === 0) return; const dx = P.x - T.x, dz = P.z - T.z, d = Math.hypot(dx, dz), dy = Math.abs(P.y - T.y), toP = Math.atan2(dx, dz), below = !P.dead; if (T.st === 3 && d > 60) return; T.t += dt; T.talkT -= dt; think(T.b, dt); T.crouchTo = T.wigTo = T.stretchTo = T.loafTo = 0; let moving = false, sit = 0;
+    if (T.hop) {                                                   // in the air: over the rim, or onto something only he can see
+      const h = T.hop; h.t = Math.min(1, h.t + dt / h.s); T.x = mixn(h.x, h.to[0], h.t); T.z = mixn(h.z, h.to[1], h.t); T.y = mixn(h.y, CF, h.t) + Math.sin(h.t * Math.PI) * h.up; T.a += clamp(wrapPi(Math.atan2(h.to[0] - h.x, h.to[1] - h.z) - T.a), -dt * 12, dt * 12); T.vy = 1 - h.t * 2; if (h.t >= 1) { T.hop = null; T.y = CF; T.t = 10; Snd.fx("land", 0.6 * clamp(1.2 - d / 14, 0, 1)); puff(T.x, T.y, T.z, 4); }
+    } else if (T.st === 1 && T.t < 9.9) {                          // out of the dark in a third of a second, and then very pleased with himself
+      const u = clamp(T.t / 0.3, 0, 1); T.y = CF + 0.1 + (T.t < 0.3 ? mixn(-0.8, 0.42, 1 - (1 - u) ** 2) : 0.42 * (1 - smooth(0.3, 0.55, T.t))); T.vy = T.t < 0.3 ? 1 : -1; T.air = T.t < 0.5 ? 1 : T.air; T.hy = clamp(-wrapPi(toP - T.a), -1.1, 1.1) * smooth(0.4, 0.9, T.t); sit = T.t > 0.6 ? 1 : 0;
+      if (T.t > 3) { const g = T.grave, s = Math.sin(g.la), c = Math.cos(g.la), to = [1.05, -1.05].map((k) => [g.lx + c * k, g.lz - s * k]).filter((p) => !solidHere(p[0], p[1], CF, 0.24)).sort((a, b) => Math.hypot(a[0] - P.x, a[1] - P.z) - Math.hypot(b[0] - P.x, b[1] - P.z))[0] || [P.x, P.z]; T.hop = { x: T.x, y: T.y, z: T.z, to, t: 0, s: 0.62, up: 0.95 }; Snd.fx("jump"); }
+    } else if (T.st === 1) {
+      const ok = below && P.y > CF - 0.6, K = T.crumbs, l = K[K.length - 1], far = l ? Math.hypot(P.x - l[0], P.z - l[1]) : 9; if (ok && !P.air && far > 0.28) { if (far > 2.2 || K.length > 260) K.length = 0; K.push([P.x, P.z]); }
+      const c0 = K[0], trail = c0 && Math.hypot(c0[0] - T.x, c0[1] - T.z) < 2.4, left = K.length * 0.3;
+      if (ok && (d > 1.35 || dy > 1.2)) { if (trail) { moving = true; if (tomWalk(T, c0[0], c0[1], clamp((Math.max(d, left * 0.8) - 0.7) * 2.1, 1.1, 6.6), dt) < 0.12) K.shift(); } else if (d > 1.7) { moving = true; K.length = 0; tomSeek(T, dt); } } else if (d < 1.2) K.length = 0;
+      T.still = moving ? 0 : T.still + dt; sit = T.still > 1.4 ? 1 : 0; T.hy += ((d < 8 ? clamp(-wrapPi(toP - T.a), -1, 1) * (moving ? 0.3 : 1) : 0) - T.hy) * Math.min(1, dt * 5);
+      if (below && T.talkT < 0 && d < 9 && !G.msg && !cinder.line) { const n = T.said++; tomSay(TOMTALK[n < 3 ? n : 3 + (n % 3)], n === 2 ? 6.5 : 5); T.talkT = n < 2 ? 8 : 38 + Math.random() * 25; }
+      if (below && P.y < CF - 1.6 && !T.wet) { T.wet = 1; tomSay("WATER. NO. I WILL SIT HERE UNTIL YOU ARE SENSIBLE.", 5); } if (T.ans > 0 && (T.ans -= dt) <= 0) tomSay(T.said > 2 ? "ARE WE GOING TO THE RIDDLES?" : "STILL HERE.", 2.5);
+      if (below && d < 9 && Math.hypot(P.x - COURT.x, P.z - COURT.z) < 14.6 && Math.hypot(T.x - COURT.x, T.z - COURT.z) < 17) { T.st = 2; T.t = 0; T.go = 0; K.length = 0; T.to = ringAt(Math.atan2(T.x - COURT.x, T.z - COURT.z), 9.6); store(); }       // from here on he is at home, whatever happens
+    } else if (T.st === 2) {                                       // he has found somebody to play with
+      const quiet = !G.msg && RID.talk <= 0, R0 = Math.atan2(RID.x - T.x, RID.z - T.z); T.hy *= 1 - Math.min(1, dt * 5);
+      if (T.go === 0) { moving = true; if (tomWalk(T, T.to[0], T.to[1], 2.4, dt) < 0.08) { T.go = 1; T.t = 0; } } else { sit = 1; T.a += clamp(wrapPi((T.go > 3 ? toP : R0) - T.a), -dt * 4, dt * 4); }
+      if (d > 20 || P.dead) { T.st = 3; tomAct(T, "sit", 4); }
+      else if (T.go === 1 && quiet && T.t > 0.8 && (RID.met || T.t > 12)) { T.go = 2; T.t = 0; tomSay("ARE YOU THE ONE WHO ASKS? ASK ME. ASK ME!", 4.5, 1.05); }
+      else if (T.go === 2 && quiet && T.t > 1) { T.go = 3; T.t = 0; ridSay("A VOLUNTEER. WELL. WHAT IS BLACK, AND SLEEPS IN OTHER PEOPLE'S GRAVES?", 7); }
+      else if (T.go === 3 && quiet && T.t > 1) { T.go = 4; T.t = 0; tomSay("... IS IT A FISH? YOU GO ON. I WILL STAY AND PLAY.", 6); }
+      else if (T.go === 4 && T.t > 5) { T.st = 3; T.talkT = 25; tomAct(T, "stretch", 2.2); store(); }
+    } else { const q = tomHome(T, dt, d, toP); moving = q[0]; sit = q[1]; }
+    const v = moving ? T.v : 0, e = (k, to, r) => { T[k] += (to - T[k]) * (1 - Math.exp(-dt * r)); }; e("amp", clamp(v / 1.1, 0, 1), 7); e("run", clamp((v - 1.35) / 2.5, 0, 1), 4.5); e("air", T.hop ? 1 : 0, 12); e("sit", sit, T.hop || moving ? 9 : 4); e("loaf", T.loafTo, 2.5); e("pawK", T.paw, 5); e("crouch", T.crouchTo, 7); e("wig", T.wigTo, 9); e("stretch", T.stretchTo, 4);
+    const D = DESIGNS[0], st = D.leg * (0.8 + T.run * 0.9) / (0.64 - T.run * 0.22), o = Math.floor(T.ph / Math.PI); T.ph += (v / st) * Math.PI * 2 * dt * (1 - T.run * 0.34); if (Math.floor(T.ph / Math.PI) !== o && d < 9) Snd.fx("step", 0.45 * clamp(1 - d / 9, 0, 1), pan(T));
+  }
+  // ---- At home. He strolls round the Riddler, washes, stretches, lies like a loaf, stares at the skull, and hunts the sparks that fall off it
+  function tomAct(T, act, t) {
+    T.act = act; T.actT = t; T.paw = 0; T.to = null; if (act !== "walk" && act !== "hunt") return; const a = Math.atan2(T.x - COURT.x, T.z - COURT.z), r = Math.hypot(T.x - COURT.x, T.z - COURT.z);
+    for (let n = 0; n < 24; n++) { const s = Math.random() < 0.5 ? -1 : 1, p = ringAt(a + s * (act === "hunt" ? rnd(0.18, 0.34) : rnd(0.35, 1)), act === "hunt" ? clamp(r + rnd(-1, 1), 9, 13) : rnd(9.2, 13)); if (solidHere(p[0], p[1], CF, 0.3) || Math.hypot(p[0] - P.x, p[1] - P.z) < 0.7 || !seeThrough(T.x, CF + 0.3, T.z, p[0], CF + 0.3, p[1])) continue; T.to = p; return; } T.act = "sit";
+  }
+  function tomHome(T, dt, d, toP) {
+    const toR = Math.atan2(RID.x - T.x, RID.z - T.z), turn = (a) => { T.a += clamp(wrapPi(a - T.a), -dt * 4, dt * 4); }, near = d < 13 && !P.dead, quiet = !G.msg && RID.talk <= 0 && !(RID.ask > 0); let moving = false, sit = 0; T.actT -= dt; T.away = d > 24 ? T.away + dt : T.away;
+    if (T.act === "walk") { moving = true; if (tomWalk(T, T.to[0], T.to[1], 0.95, dt) < 0.1) T.actT = -1; }
+    else if (T.act === "hunt") {                                   // down, wriggle, and go
+      if (T.actT > 0.5) { T.crouchTo = 1; T.wigTo = T.actT < 1.5 ? 1 : 0; turn(Math.atan2(T.to[0] - T.x, T.to[1] - T.z)); if (Math.random() < dt * 9) parts.push({ x: T.to[0] + rnd(-0.2, 0.2), y: CF + rnd(0.05, 0.5), z: T.to[1] + rnd(-0.2, 0.2), vx: rnd(-0.2, 0.2), vy: rnd(-0.1, 0.4), vz: rnd(-0.2, 0.2), life: rnd(0.5, 1.1), c: pk("#ffb04a"), g: 0 }); }
+      else { T.hop = { x: T.x, y: T.y, z: T.z, to: T.to, t: 0, s: 0.5, up: 0.55 }; tomAct(T, "sit", 1.6); }
+    } else if (T.act === "stretch") T.stretchTo = T.actT > 0.5 ? 1 : 0;
+    else if (T.act === "loaf") { sit = 1; T.loafTo = 1; }
+    else if (T.act === "groom") { sit = 1; T.paw = T.actT > 0.6 ? 1 : 0; }
+    else { sit = 1; turn(T.act === "greet" ? toP : toR); }
+    T.hy += ((sit && T.act !== "groom" ? clamp(-wrapPi((d < 4 ? toP : toR) - T.a), -1, 1) : 0) - T.hy) * Math.min(1, dt * 4);
+    if (T.actT < 0 && !T.hop) { const w = Math.random(), was = T.act; if (was !== "walk" && w < 0.5) tomAct(T, "walk", 20); else if (w < 0.6) tomAct(T, "hunt", 2.4); else if (w < 0.7) tomAct(T, "stretch", 2.4); else if (w < 0.82) tomAct(T, "groom", rnd(3, 6)); else if (w < 0.92) tomAct(T, "loaf", rnd(7, 14)); else tomAct(T, "sit", rnd(3, 7)); }
+    // what he has to say
+    if (T.ans > 0 && (T.ans -= dt) <= 0) { tomAct(T, "greet", 3.5); tomSay(TOMHERE[T.ri++ % TOMHERE.length], 4); RID.asked = false; }
+    else if (near && quiet && T.retort) { const s = T.retort; T.retort = 0; if (RID.state !== "sleep") ridSay(s, 4); }
+    else if (near && quiet && RID.asked) { RID.asked = false; if (T.asks < GUESS.length || Math.random() < 0.35) { const q = GUESS[T.asks++ % GUESS.length]; tomSay(q[0], 3.4, 1); T.retort = q[1]; } }        // the Riddler has asked, and nobody else was going to answer
+    else if (d < 6 && quiet && T.away > 20 && T.talkT < 0) { T.away = 0; T.talkT = 60; tomAct(T, "greet", 3.5); tomSay("YOU CAME BACK. HE IS STILL ASKING.", 4); }
+    return [moving, sit];
+  }
+  function drawTom() {
+    const T = TOM; if (T.st === 0 || LV !== CAT) return; const dep = visible([T.x, T.y + 0.35, T.z], 0.9); if (dep < 0 || dep > 24 || Math.hypot(T.x - cam.x, T.y + 0.3 - cam.y, T.z - cam.z) < 1.05) return; const q = FURQ; FURQ = q * clamp(5 / dep, 0.12, 0.8); lightFor([T.x, T.y, T.z]); LT.rim = 1.15; LT.amb = 0.11;
+    drawCat(DESIGNS[0], { sit: smooth(0, 1, T.sit), loaf: T.loaf, t: time, phase: T.ph, wind: 0, amp: T.amp, run: T.run, air: T.air, vy: T.air > 0.3 ? T.vy : 0, crouch: T.crouch, wig: T.wig, stretch: T.stretch, hy: T.hy * (1 - T.pawK), hp: T.pawK * -0.3, blink: Math.max(T.b.blink, T.pawK * 0.7, T.loaf * 0.6), ear: T.b.ear, paw: T.pawK }, [T.x, T.y, T.z], T.a); FURQ = q;
+  }
+
+  // =====================================================================
+  //  THE GRAVES. F, close to one, opens it. Stone grinds, the lid slides, tips and leans against the side. Mostly there is nothing in
+  //  there. Now and then somebody has been waiting: a spirit is out before the dust has settled, and rises, face to the ceiling
+  //  from first to last, and through it. It wants nothing from him. The whispers stay a while longer than it does.
+  //  Which graves are empty, and which stand open from the start is decided by the night's seed. Tom's is shut like the rest
+  // =====================================================================
+  //  ---- To adjust:
+  const SPIRIT_MAX = 2;                                            // no more than this many spirits ...
+  const SPIRIT_WINDOW = 60;                                        // ... within this many seconds of play. A grave opened after that is simply empty
+  const SPIRIT_CHANCE = 0.4;                                       // the share of closed graves that have somebody in them (0..1)
+  //  (how brightly the graves stand out in the dark: GRAVE_LIGHT, in the shader)
+  const spirits = [], risen = [];                                  // risen: when the last ones came, on the night's own clock (it stops while the game is paused)
+  function mayRise() { while (risen.length && G.clock - risen[0] >= SPIRIT_WINDOW) risen.shift(); if (risen.length >= SPIRIT_MAX) return false; risen.push(G.clock); return true; }
+  const GRAVETIP = { x: 0, z: 0, y: 999, r: 0, t: "", done: false, id: "tip:graves" }; hints.push(GRAVETIP);      // kept with the hints, so the save remembers that he has read it
+  function layGraves(seed, opened) {
+    const r = rng(seed ^ 0x51ed27); r(); spirits.length = risen.length = 0; G.grave = null; G.tip = null; G.wasIn = false; for (const g of GRAVES) { const a = r(), b = r(); Object.assign(g, { k: 0, open: false, by: false, side: g.id === "grave:15-19" || b < 0.5 ? 1 : -1, spirit: a < SPIRIT_CHANCE, wait: -1 }); }
+    TOM.grave.spirit = false; const back = []; while (back.length < 4) { const g = BEDS[Math.floor(r() * BEDS.length)]; if (g !== TOM.grave && !back.includes(g)) back.push(g); } if (TOM.st) back.push(TOM.grave); for (const g of back) { g.open = true; g.k = 1; g.spirit = false; }
+    if (Array.isArray(opened)) for (const g of GRAVES) if (opened.includes(g.id) && (g !== TOM.grave || TOM.st)) { g.open = g.by = true; g.k = 1; g.spirit = false; } for (const g of GRAVES) setLid(g);
+  }
+  function graveNear() {                                           // the closed grave his nose is nearest to, if he stands beside one
+    if (LV !== CAT || P.dead || P.air || P.y > CF + 0.5) return null; const x = P.x + Math.sin(P.a) * 0.3, z = P.z + Math.cos(P.a) * 0.3; let b = null, bd = 0.62; for (const g of GRAVES) if (!g.open) { const U = g.long ? 1.13 : 0.53, V = g.long ? 0.53 : 1.13, d = Math.hypot(Math.max(0, Math.abs(x - g.x) - U), Math.max(0, Math.abs(z - g.z) - V)); if (d < bd) { bd = d; b = g; } } return b;
+  }
+  function openGrave(g) {
+    g.open = g.by = true; g.gn = -1; const v = g.long ? P.z - g.z : P.x - g.x; if (!g.slide) g.side = v > 0 ? -1 : 1;                 // away from him
+    Snd.fx("rumble", 0.5); P.noise = Math.max(P.noise, 6); P.idle = 0; G.grave = null; store();
+  }
+  function stepGraves(dt) {
+    G.grave = graveNear(); if (G.tip && (G.tip.d -= dt) <= 0) G.tip = null;
+    if (!GRAVETIP.done && P.y < CF + 2 && !P.dead) { if (hers(Math.floor(P.x / KS), Math.floor(P.z / KS))) G.wasIn = true; else if (G.wasIn) { GRAVETIP.done = true; G.tip = { t: touchUI ? "THE SNIFF BUTTON OPENS A GRAVE HE STANDS CLOSE TO." : "PRESS F CLOSE TO A GRAVE TO OPEN IT.", d: 8 }; store(); } }      // once a night, on his way out of Cinder's room
+    for (const g of GRAVES) {
+      if (g.open && g.k < 1) {
+        const o = g.k; g.k = Math.min(1, g.k + dt / (g.k < 0.55 ? 2.4 : 0.9)); const n = Math.floor(g.k * 11), e = [g.x + (g.long ? rnd(-1, 1) : g.side * 0.45), g.z + (g.long ? g.side * 0.45 : rnd(-1, 1))]; if (n !== g.gn && (g.slide || g.k < 0.6)) { g.gn = n; Snd.fx("grind", 0.75, pan(g)); puff(e[0], CF + 0.7, e[1], 2); }
+        if (!g.slide && o < 1 && g.k >= 1) { Snd.fx("clank", 0.5, pan(g)); Snd.fx("land", 1.3); G.shake = Math.max(G.shake || 0, 0.18); for (let i = 0; i < 4; i++) puff(g.x + (g.long ? rnd(-1, 1) : g.side * 1.1), CF, g.z + (g.long ? g.side * 1.1 : rnd(-1, 1)), 3); }
+        setLid(g); if (g.k >= 1 && (g.spirit || (g === TOM.grave && !TOM.st))) g.wait = 0.5 + Math.random() * 1.1;                     // long enough to think: empty
+      }
+      if (g.wait > 0 && (g.wait -= dt) <= 0) { if (g === TOM.grave) { wakeTom(); continue; } g.spirit = false; if (!mayRise()) continue; const q = g.slide ? -g.side * 0.2 : 0; spirits.push({ x: g.x + (g.long ? 0 : q), z: g.z + (g.long ? q : 0), a: Math.atan2(P.x - g.x, P.z - g.z), t: 0, y: -1.7, sd: Math.random() * 9, next: 1.5, n: 0 }); scare(g); }
+    }
+    for (let i = spirits.length - 1; i >= 0; i--) {
+      const s = spirits[i], t = (s.t += dt); s.y = t < 0.32 ? mixn(-1.7, 0.3, 1 - (1 - t / 0.32) ** 3) : 0.3 + 3.6 * smooth(0, 1, (t - 0.32) / 14) ; s.a += dt * 0.16; s.next -= dt;
+      if (s.next < 0 && t < 20) { const d = Math.hypot(P.x - s.x, P.z - s.z); Snd.dead(false, clamp(1.05 - t / 22, 0.12, 1) * clamp(1.3 - d / 26, 0, 1), Math.sin(t * 1.7 + s.sd) * 0.95); s.n++; s.next = 1.1 + s.n * 0.32 + Math.random() * 0.6; }
+      if (t < 12 && Math.random() < dt * 26) parts.push({ x: s.x + rnd(-0.25, 0.25), y: CF + s.y + rnd(0, 0.9), z: s.z + rnd(-0.25, 0.25), vx: rnd(-0.12, 0.12), vy: rnd(-0.35, 0.15), vz: rnd(-0.12, 0.12), life: rnd(0.5, 1.5), c: pk(Math.random() < 0.4 ? "#9adcec" : "#3a86ae"), g: 0 }); if (t > 21) spirits.splice(i, 1);
+    }
+  }
+  function scare(g) {                                              // it costs him nothing but his dignity
+    const dx = P.x - g.x, dz = P.z - g.z, d = Math.hypot(dx, dz) || 1; Snd.dead(true, clamp(1.15 - d / 18, 0, 1), pan(g)); if (LV !== CAT || d > 6 || P.dead) return; G.shake = Math.max(G.shake || 0, 0.55); P.idle = 0; if (d < 3 && !P.air) { P.vx = (dx / d) * 3.4; P.vz = (dz / d) * 3.4; P.vy = 3; P.air = true; P.dj = false; P.leap = false; P.press = false; P.stun = 0.3; P.fell = P.y; Snd.fx("hurt"); }
+  }
+  function drawLids() {                                            // drawn with the walls, lit with the walls
+    polyMask = -1; for (const g of GRAVES) {
+      if ((g.x - cam.x) ** 2 + (g.z - cam.z) ** 2 > 620 || cam.y > CF + 6 || visible([g.x, CF + 0.6, g.z], 1.5) < 0) continue; const s = g.side, a = g.slide ? 0 : smooth(0, 1, (g.k - 0.55) / 0.45) ** 2, w = g.slide ? 0.42 * smooth(0, 1, g.k) : mixn(0.5 * smooth(0, 1, g.k / 0.55), 0.875, a), cy = mixn(0.79, 0.41, a), f = a * 0.765, c = Math.cos(f), n = Math.sin(f);
+      const W3 = (u, v, y) => (g.long ? [g.x + u, CF + y, g.z + v] : [g.x + v, CF + y, g.z + u]), pt = (u, p, q) => W3(u, s * (w + p * c + q * n), Math.max(0.004, cy - p * n + q * c)), dir = (u, p, q) => { const v = s * (p * c + q * n), y = -p * n + q * c; return g.long ? [u, y, v] : [v, y, u]; };
+      const F = (P4, N0, al) => { const p = P4.map((q) => pt(...q)), N = dir(...N0); if (N[0] * (cam.x - p[0][0]) + N[1] * (cam.y - p[0][1]) + N[2] * (cam.z - p[0][2]) <= 0) return; const A = dir(...al); poly(p, face(N, g.open ? 19 : 37, [p[0][0], p[0][2]], A[0], A[2], CF, 2.26, 0.14, 0.6)); }, U = 1.13, V = 0.53, H1 = 0.07;
+      F([[-U, -V, H1], [U, -V, H1], [U, V, H1], [-U, V, H1]], [0, 0, 1], [1, 0, 0]); F([[-U, -V, -H1], [U, -V, -H1], [U, V, -H1], [-U, V, -H1]], [0, 0, -1], [1, 0, 0]); for (const k of [-1, 1]) { F([[-U, k * V, -H1], [U, k * V, -H1], [U, k * V, H1], [-U, k * V, H1]], [0, k, 0], [1, 0, 0]); F([[k * U, -V, -H1], [k * U, V, -H1], [k * U, V, H1], [k * U, -V, H1]], [k, 0, 0], [0, 1, 0]); }
+    }
+  }
+  // ---- One of the dead: a shroud with nobody much in it, two arms that have given up, long hair, and a skull bent right back. Seen through a dither, and
+  // thinner toward the hem. The skull is the Riddler's bone again, in moonlight
+  const SHZ = new Float32Array(W * VH), SHB = new Uint32Array(W * VH);
+  function drawSpirits() {
+    for (const s of spirits) {
+      if (s.t > 14) continue; const Y = CF + s.y, dep = visible([s.x, Y + 0.9, s.z], 1.4); if (dep < 0.3 || dep > 24) continue; SHZ.set(zb); SHB.set(buf); const t = time + s.sd, { wd, wp } = xform([s.x, Y, s.z], s.a), sw = (y) => Math.sin(t * 1.5 - y * 2.6) * 0.07 * (1.3 - y), sz = (y) => Math.cos(t * 1.2 - y * 2.1) * 0.06 * (1.3 - y) - 0.05, nd = (y, a, b) => [sw(y), y, sz(y), a, b];
+      lightFor([s.x, Y + 0.9, s.z]); LT.keyAmt = 0.42; LT.rim = 1.5; LT.amb = 0.3; LT.lampAmt = 0; RC = RW = GHOST; const b = [c1([nd(-0.25, 0.004, 0.004), nd(0, 0.07, 0.06), nd(0.3, 0.17, 0.13), nd(0.65, 0.2, 0.15), nd(0.95, 0.15, 0.11), nd(1.18, 0.21, 0.13), nd(1.32, 0.2, 0.11), nd(1.4, 0.07, 0.065)]), c1([nd(1.36, 0.055, 0.055), [0, 1.47, -0.03, 0.045, 0.045], [0, 1.54, -0.05, 0.05, 0.05]])];
+      for (const k of [-1, 1]) { const q = Math.sin(t * 1.1 + k) * 0.05, h = [k * (0.36 + q), 0.72 + q, 0.05 + Math.sin(t * 0.9 + k * 2) * 0.07]; b.push(c1([[k * 0.19, 1.3, -0.02, 0.06, 0.06], [k * 0.29, 1.02, -0.05, 0.05, 0.055], [k * 0.33, 0.9, -0.01, 0.075, 0.07], [k * 0.34, 0.84, 0, 0.03, 0.03]]), c1([[k * 0.32, 0.98, -0.03, 0.026, 0.026], [...h, 0.022, 0.018]])); for (let j = 0; j < 4; j++) b.push(c1([[h[0] + (j - 1.5) * 0.016, h[1], h[2], 0.009, 0.009], [h[0] + (j - 1.5) * 0.03, h[1] - 0.1, h[2] + 0.03, 0.007, 0.007], [h[0] + (j - 1.5) * 0.034, h[1] - 0.2, h[2] + 0.01, 0.002, 0.002]])); b.push(c1([[k * 0.1, 0.1, sz(0.1), 0.05, 0.012], [k * 0.16 + sw(-0.2), -0.12, sz(-0.2), 0.04, 0.01], [k * 0.14 + sw(-0.5) * 1.4, -0.42, sz(-0.5), 0.004, 0.004]])); }
+      for (let j = 0; j < 7; j++) { const x = (j - 3) * 0.035, l = 0.5 + hash(j, 4) * 0.35, w = Math.sin(t * 1.8 + j) * 0.06; b.push(c1([[x, 1.6, -0.19, 0.02, 0.014], [x * 1.4, 1.46, -0.25, 0.022, 0.014], [x * 1.8 + w * 0.5, 1.46 - l * 0.5, -0.23 + w * 0.4, 0.017, 0.01], [x * 2.1 + w, 1.46 - l, -0.17 + w, 0.003, 0.003]])); }
+      loft(b, wp, wd, true, (c) => (c.nodes.length > 6 ? 8 : c.nodes[0][3] > 0.03 ? 6 : 4), 1.05);
+      // the face: up, always. It only sways a little, the way a head does on a neck that is no longer needed
+      const th = 1.42 + Math.sin(t * 0.8) * 0.07, ct = Math.cos(th), st = Math.sin(th), jw = 0.3 + 0.22 * Math.abs(Math.sin(t * 1.3)), cj = Math.cos(jw), sj = Math.sin(jw), k = 0.185, pw = SK.w; let near = false;
+      const at = (x, y, z) => wp([x * k, 1.62 + (y * ct + z * st) * k, -0.02 + (z * ct - y * st) * k]); for (let i = 0; i < SK.n; i++) { const x = SK.p[i * 3] / 127; let y = SK.p[i * 3 + 1] / 127, z = SK.p[i * 3 + 2] / 127; if (i >= SKULL.jaw) { const a = y - SK.hy, c = z - SK.hz; y = SK.hy + a * cj - c * sj; z = SK.hz + a * sj + c * cj; } const q = at(x, y, z); pw[i * 3] = q[0]; pw[i * 3 + 1] = q[1]; pw[i * 3 + 2] = q[2]; SK.s[i] = scr(q); if (SK.s[i][2] > 6) near = true; }
+      const K = norm([-cam.r[0] * 0.5 - cam.f[0] * 0.5, 0.75, -cam.r[2] * 0.5 - cam.f[2] * 0.5]); if (!near) for (const q of SK.tris) { const a = q[0][0] * 3, e = q[1][0] * 3, c = q[2][0] * 3, A = [pw[a], pw[a + 1], pw[a + 2]]; let N = norm(cross([pw[e] - A[0], pw[e + 1] - A[1], pw[e + 2] - A[2]], [pw[c] - A[0], pw[c + 1] - A[1], pw[c + 2] - A[2]])); if (dot(N, [A[0] - cam.x, A[1] - cam.y, A[2] - cam.z]) > 0) N = [-N[0], -N[1], -N[2]]; const lv = Math.round((0.42 + Math.max(0, dot(N, K)) * 0.75) * 8) / 8; triTex(SK.s[q[0][0]], SK.s[q[1][0]], SK.s[q[2][0]], q, lv * 0.5, lv * 0.95, lv * 1.35); }
+      s.eyes = [-1, 1].map((e) => scr(at(e * 0.235, 0.08, 0.78))); const f1 = cam.f[1], u1 = cam.u[1], top = clamp((14 - s.t) / 2.5, 0, 1), y0 = Y - cam.y; for (let y = 0; y < VH; y++) { const e1 = f1 + (u1 * (CY - y - 0.5)) / cam.foc; for (let x = 0; x < W; x++) { const i = y * W + x, z = zb[i]; if (z === SHZ[i] && buf[i] === SHB[i]) continue; const h = e1 / z - y0, a = clamp(0.32 + h * 0.5 + 0.09 * Math.sin(y * 0.31 - t * 4), 0.1, 0.9) * top; if (BAYER[((y + ((time * 8) | 0)) & 3) * 4 + (x & 3)] > a) { buf[i] = SHB[i]; zb[i] = SHZ[i]; } } }
+    }
+  }
+  // Their light on the stones
+  function spiritLamps(out) { for (const s of spirits) if (s.t < 14 && s.t > 0.05) out.push({ x: s.x, y: CF + s.y + 1, z: s.z, c: [0.2, 0.62, 0.86], f: 0.85 * Math.min(1, (14 - s.t) / 3) * (0.9 + 0.1 * Math.sin(time * 7 + s.sd)), soul: true, dim: true, green: true, k: 120 }); }
+  function spiritGlow() { for (const s of spirits) { if (s.t > 14) continue; const v = view([s.x, CF + s.y + 1.1, s.z]); if (v[2] < 0.6 || v[2] > 24) continue; const k = clamp((14 - s.t) / 2.5, 0, 1), q = scr([s.x, CF + s.y + 1.1, s.z]); glow(q[0], q[1], clamp(230 / v[2], 8, 120), [26, 84, 112], 0.6 * k, q[2] * 0.9); if (s.eyes) for (const e of s.eyes) if (e[2] > 0.05) glow(e[0], e[1], clamp(14 / v[2], 1.6, 10), [120, 220, 255], 0.75 * k, e[2] * 1.1); } }
+
+
   // ---------- Frame ----------
   const heads = { c: ["..#...#..", "..##.##..", ".#######.", ".#o###o#.", ".#######.", "..#####.."], f: ["...###..#", ".######.#", "#o#######", ".######.#", "...###..#"] };
   function icon(g, x, y, c, o) { g.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== ".") rect(x + i, y + j, 1, 1, r[i] === "o" ? o : c); }); }
@@ -2976,8 +3665,9 @@
       const D = DESIGNS[G.cat], sh = mixn(BODY.nose - LOOK[G.cat].nose, 0, clamp(P.sit + P.eat, 0, 1)), pos = [P.x + Math.sin(P.a) * sh, P.y, P.z + Math.cos(P.a) * sh];
       lightFor([P.x, P.y, P.z]); LT.rim = 1.05; LT.amb = 0.08 + flash * 0.2; drawCat(D, catState(), pos, P.a);
     }
-    if (REGIONS[LV].deep) { if (deep && (LV === CAT || gateView() === CAT)) { drawRiddler(); drawShelfSkulls(); for (const b of busts) if (Math.abs(b.x - cam.x) < 24 && Math.abs(b.z - cam.z) < 24 && Math.abs(b.y - cam.y) < 6) drawBust(b); } drawFlames(); } else if (doorOpen() && cam.x < 60 && cam.x > 15) drawFlames();
-    halos(); if (deep) riddlerGlow(); eyeGlow(1); drawParts(); drawGuides(); drawWind(); vignette(1 + 0.5 * P.seen + P.hidK * 0.45 + (G.zone === "dark" || G.zone === "sewer" || G.zone === "cata" ? 0.35 : 0));
+    drawTom(); if (deep && LV === CAT) drawSpirits();
+    if (REGIONS[LV].deep) { if (deep && (LV === CAT || gateView() === CAT)) { drawRiddler(); drawShelfSkulls(); if (LV === CAT) { drawRoom(); drawCinder(); } for (const b of busts) if (Math.abs(b.x - cam.x) < 24 && Math.abs(b.z - cam.z) < 24 && Math.abs(b.y - cam.y) < 6) drawBust(b); } drawFlames(); } else if (doorOpen() && cam.x < 60 && cam.x > 15) drawFlames();
+    halos(); if (deep) { riddlerGlow(); if (LV === CAT) { cinderGlow(); spiritGlow(); roomGrade(); } } eyeGlow(1); drawParts(); drawGuides(); drawWind(); vignette(1 + 0.5 * P.seen + P.hidK * 0.45 + (G.zone === "dark" || G.zone === "sewer" || G.zone === "cata" ? 0.35 : 0));
     if (P.tiredK > 0.05) vignette(P.tiredK * (0.5 + 0.35 * Math.sin(time * 9.5))); if (G.dev) drawDev();
     // The screen stays empty unless something has changed
     if (G.livesT > 0) for (let i = 0; i < 9; i++) icon(heads.c, 112 + i * 11, 186, i < G.lives ? UI.grey : pk("#1a1d2a"), i < G.lives ? UI.gold : pk("#1a1d2a"));
@@ -2986,8 +3676,9 @@
     if (P.seen > 0.04 && G.mode === "play") { const w = Math.round(13 * P.seen), chase = P.seen >= 1, c = chase ? UI.blood : UI.gold, o = Math.round(1 + 4 * P.seen); for (let i = -9; i <= 9; i++) { const h = Math.round(Math.sqrt(Math.max(0, 1 - (i / 9.5) ** 2)) * o); rect(CX + i, 12 - h, 1, 1, c); rect(CX + i, 12 + h, 1, 1, c); } rect(CX - 1, 12 - Math.min(3, o - 1), 2, Math.min(6, o * 2 - 1), c); }          // an eye that opens as they notice him
     if (G.placeT > 0) { const k = Math.min(G.placeT, 4 - G.placeT); if (k > 0.25) text(G.place, CX, 150, 1, UI.gold, "center"); }
     if (G.msg) centred(G.msg.t, 162, G.msg.d > 0.4 || Math.floor(time * 12) & 1 ? UI.bone : UI.grey);
+    if (G.tip && LV === CAT && G.mode === "play" && !(G.livesT > 0)) text(G.tip.t, CX, 184, 1, G.tip.d > 0.5 || Math.floor(time * 12) & 1 ? UI.moon : UI.dim, "center");
     if (P.stam < 0.985 || P.tired > 0) { const w = Math.round(40 * P.stam), c = P.tired > 0 ? UI.blood : P.stam < 0.3 ? UI.gold : UI.moon; rect(CX - 21, 195, 42, 3, UI.ink); rect(CX - w / 2, 196, w, 1, c); }
-    if (touchUI) { text("SNIFF", W - 34, 18, 1, UI.grey); text("MEOW", W - 34, 34, 1, UI.grey); text("II", 8, 8, 1, UI.grey); }
+    if (touchUI) { text(G.grave ? "OPEN" : "SNIFF", W - 34, 18, 1, UI.grey); text("MEOW", W - 34, 34, 1, UI.grey); text("II", 8, 8, 1, UI.grey); }
   }
   let touchUI = false;
   function drawDev() {
@@ -3033,7 +3724,7 @@
       fadeBy(0.66); text("PAUSED", CX, 8, 3, UI.bone, "center");
       MENU.forEach((m, i) => { const on = i === G.menu; text(m === "SOUND" ? `SOUND ${G.muted ? "OFF" : "ON"}` : m, 92, 35 + i * 12, 1, on ? UI.gold : UI.grey); if (on) icon(PAW, 77 + Math.sin(time * 5) * 2, 34 + i * 12, UI.gold, UI.gold); });
       const M5 = fish.filter((f) => !f.milk); rect(0, 110, W, 1, UI.line); if (G.menu !== 5) M5.forEach((f, i) => { icon(heads.f, 14, 115 + i * 9, f.got ? UI.gold : UI.dim, UI.ink); text(f.got ? `${f.name} - EATEN` : f.where, 28, 114 + i * 9, 1, f.got ? UI.gold : UI.moon); }); if (G.menu === 5)
-      ["ARROWS MOVE  -  SHIFT SNEAK  -  Q/E OR DRAG LOOK", "SPACE JUMP, AGAIN IN THE AIR FOR A SECOND JUMP", "HOLD SPACE TO CROUCH, LET GO TO LEAP FAR", "TAP FORWARD TWICE AND HOLD TO SPRINT", "F SNIFF FOR FOOD  -  R MEOW (THEY HEAR YOU TOO)"].forEach((l, i) => text(l, CX, 122 + i * 14, 1, UI.moon, "center"));
+      ["ARROWS MOVE  -  SHIFT SNEAK  -  Q/E OR DRAG LOOK", "SPACE JUMP, AGAIN IN THE AIR FOR A SECOND JUMP", "HOLD SPACE TO CROUCH, LET GO TO LEAP FAR", "TAP FORWARD TWICE AND HOLD TO SPRINT", "F SNIFF FOR FOOD  -  R MEOW (THEY HEAR YOU TOO)", "F CLOSE TO A GRAVE: OPEN IT"].forEach((l, i) => text(l, CX, 119 + i * 12, 1, UI.moon, "center"));
       if (G.menu !== 5) { text("EAT THEM IN ANY ORDER. F SNIFFS OUT THE NEAREST.", CX, 164, 1, UI.grey, "center"); text("DEV: 1 2 3 CAT  H HITBOX  N NEXT LAMP", CX, 186, 1, UI.dim, "center"); }
     }
     if (G.mode === "over") { fadeBy(Math.min(0.88, G.t)); text("NINE LIVES", CX, 54, 3, UI.blood, "center"); text("ALL SPENT", CX, 80, 2, UI.bone, "center"); if (G.t > 1) centred("BUT WHAT HE HAS EATEN, HE KEEPS.", 106, UI.moon); if (G.t > 1.5 && Math.floor(time * 2) & 1) text("ENTER: WAKE IN THE CAT'S CORNER", CX, 130, 1, UI.gold, "center"); }
@@ -3129,5 +3820,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { cinder, POSES, begin, speakLine, askVoice, VOICE, LYRIC, SHE, TOM, GRAVES, BEDS, spirits, risen, GRAVETIP, layGraves, openGrave, sniffKey, hideTom, wakeTom, ridSay, stepCinder, stepTom, rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
