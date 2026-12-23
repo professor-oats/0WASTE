@@ -60,7 +60,8 @@
   const NEAR = 0.1;
   let faces = [null];
   // Every wall passes through these two scratch lists: nothing is allocated while drawing, so there is no garbage to collect later
-  const VA = new Float64Array(192), VB = new Float64Array(192); const faceMask = new Int32Array(8192), FP = new Float64Array(8192 * 15), FM = new Uint8Array(8192), FW = new Uint8Array(8192); let polyMask = -1, polyWorld = 0;
+  const VA = new Float64Array(192), VB = new Float64Array(192); const faceMask = new Int32Array(8192), FP = new Float64Array(8192 * 15), FM = new Uint8Array(8192), FW = new Uint8Array(8192), FL = new Uint8Array(8192); let polyMask = -1, polyWorld = 0, polyLive = 0;      // FL: 0 it stands still   1 its surface flows   2 it moves (see carryOver)
+  const FLOWS = new Uint8Array(64); for (const m of [12, 14, 16, 20, 25, 32, 33]) FLOWS[m] = 1;
   function poly(pts, face) {
     const r = cam.r, u = cam.u, f = cam.f, X0 = cam.x, Y0 = cam.y, Z0 = cam.z; let n = pts.length, clip = false, V = VA;
     for (let i = 0, o = 0; i < n; i++, o += 3) { const p = pts[i], x = p[0] - X0, y = p[1] - Y0, z = p[2] - Z0, d = x * f[0] + y * f[1] + z * f[2]; V[o] = x * r[0] + y * r[1] + z * r[2]; V[o + 1] = x * u[0] + y * u[1] + z * u[2]; V[o + 2] = d; if (d < NEAR) clip = true; }
@@ -71,7 +72,7 @@
     if (n < 3) return; const F = cam.foc; let L = 0, R = 0, T = 0, B = 0;
     for (let i = 0, o = 0; i < n; i++, o += 3) { const w = 1 / V[o + 2], x = CX + V[o] * w * F, y = CY - V[o + 1] * w * F; V[o] = x; V[o + 1] = y; V[o + 2] = w; if (x < 0) L++; if (x > W) R++; if (y < 0) T++; if (y > VH) B++; }
     if (L === n || R === n || T === n || B === n) return;
-    const id = faces.length; if (id > 8190) return; faces.push(face); faceMask[id] = polyMask; FM[id] = face.mat; FW[id] = polyWorld; const q = id * 15, fn = face.n; FP[q] = face.ox; FP[q + 1] = face.oz; FP[q + 2] = face.ax; FP[q + 3] = face.az; FP[q + 4] = fn[0]; FP[q + 5] = fn[1]; FP[q + 6] = fn[2]; FP[q + 7] = face.y0; FP[q + 8] = face.len; FP[q + 9] = face.h; FP[q + 10] = face.seed; FP[q + 11] = face.h1; FP[q + 12] = face.h2; FP[q + 13] = face.skew; FP[q + 14] = face.hoop ? 1 : 0;
+    const id = faces.length; if (id > 8190) return; faces.push(face); faceMask[id] = polyMask; FM[id] = face.mat; FW[id] = polyWorld; FL[id] = polyLive || FLOWS[face.mat]; const q = id * 15, fn = face.n; FP[q] = face.ox; FP[q + 1] = face.oz; FP[q + 2] = face.ax; FP[q + 3] = face.az; FP[q + 4] = fn[0]; FP[q + 5] = fn[1]; FP[q + 6] = fn[2]; FP[q + 7] = face.y0; FP[q + 8] = face.len; FP[q + 9] = face.h; FP[q + 10] = face.seed; FP[q + 11] = face.h1; FP[q + 12] = face.h2; FP[q + 13] = face.skew; FP[q + 14] = face.hoop ? 1 : 0;
     for (let i = 1; i < n - 1; i++) triG(V, i * 3, id);
   }
   // corners 0, o and o + 3 of the screen-space polygon in V (whole-number positions are passed, never boxed decimals)
@@ -916,7 +917,7 @@
     lamps = halosL.slice().sort((a, b) => dd(a) - dd(b)).slice(0, 7);
   }
   function buildStreet(cx, cz) {
-    faces.length = 1; zb.fill(0); ids.fill(0);
+    faces.length = 1; zb.fill(0); ids.fill(0); polyLive = 0;
     const tx = CX / cam.foc, f = cam.f, r = cam.r, up = LV === CAT && cam.y > -5.5, deep = REGIONS[LV].deep && !up, opened = doorOpen(); setDoor(); const nearHole = LV === 0 && HOLES.some((h) => (h[0] - cam.x) ** 2 + (h[1] - cam.z) ** 2 < 190), W1 = WORLDS[1], peek = LV === 0 && opened && cam.x > 20.4 && cam.x < 62 && Math.abs(cam.z - 49) < (cam.x - 18) * 2.2; let L0 = true, L1 = true;
     pickLamps(cx, cz); const nL = lamps.length;
     // sectors: walk only the squares of the map in front of the camera, nearest rules first, then the polygons inside them
@@ -935,7 +936,7 @@
     };
     if (LV === 0) { world(0); if (peek) { polyWorld = 1; L0 = L1 = true; draw(W1.top); } } else if (LV === CAT) { world(1); if (up && WORLDS[0].built) world(0, cam.x < 20.4); } else world(LV);
     { const nb = gateView(); if (nb >= 0) world(nb); }             // a neighbouring region, seen through the place where the two join
-    if (LV === 1) { polyWorld = 1; drawWood(); drawLids(); } polyWorld = 0; polyMask = -1; if (deep) return;
+    if (LV === 1) { polyWorld = 1; polyLive = 2; drawWood(); drawLids(); } polyWorld = 0; polyMask = -1; polyLive = 2; if (deep) return;      // ropes, washing, sails, the gibbet: all of it swings
     // ropes to walk on
     for (const q of ropes) { if (cam.y < -2 || (q.a[0] - cam.x) ** 2 + (q.a[2] - cam.z) ** 2 > 1600) continue; const A = face([0, 1, 0], 14, [0, 0], 1, 0, 0, 1, 1, q.slick), n = 16; let a = ropePoint(q, 0); for (let i = 1; i <= n; i++) { const b = ropePoint(q, i / n), w = 0.035, dx = (b[2] - a[2]) / (q.len / n) * w, dz = -(b[0] - a[0]) / (q.len / n) * w; poly([[a[0] - dx, a[1], a[2] - dz], [a[0] + dx, a[1], a[2] + dz], [b[0] + dx, b[1], b[2] + dz], [b[0] - dx, b[1], b[2] - dz]], A); poly([[a[0], a[1] - 0.06, a[2]], [b[0], b[1] - 0.06, b[2]], b, a], A); a = b; } }
     // washing lines high overhead
@@ -961,15 +962,15 @@
   const SKYH6 = Float64Array.from({ length: 128 }, (_, k) => hash(k, 6)), SKYHD = Float64Array.from({ length: 128 * 128 }, (_, i) => hash(i >> 7, (i & 127) - 64));
   const skyH6 = (k) => (k >= 0 && k < 128 ? SKYH6[k] : hash(k, 6)), skyHD = (k, j) => (k >= 0 && k < 128 && j >= -64 && j < 64 ? SKYHD[(k << 7) | (j + 64)] : hash(k, j));
   function drawSky() {
-    if (REGIONS[LV].deep && cam.y < -5.5) { const o = cam.y < CF - 3, R = o ? 13 : 8, G2 = o ? 21 : 10, B = o ? 31 : 16; for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (ids[i]) continue; const b = ((y & 3) << 2) | (x & 3); buf[i] = (255 << 24) | (QT[(B << 4) | b] << 16) | (QT[(G2 << 4) | b] << 8) | QT[(R << 4) | b]; } return; }
-    if (cam.y < -2.4 && LV === 0) { for (let i = 0; i < W * VH; i++) if (!ids[i]) buf[i] = pack(0, 4, 8); return; }
+    if (REGIONS[LV].deep && cam.y < -5.5) { const o = cam.y < CF - 3, R = o ? 13 : 8, G2 = o ? 21 : 10, B = o ? 31 : 16; for (let y = 0; y < VH; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (ids[i] || (KEEP && buf[i])) continue; const b = ((y & 3) << 2) | (x & 3); buf[i] = (255 << 24) | (QT[(B << 4) | b] << 16) | (QT[(G2 << 4) | b] << 8) | QT[(R << 4) | b]; } return; }
+    if (cam.y < -2.4 && LV === 0) { for (let i = 0; i < W * VH; i++) if (!ids[i] && !(KEEP && buf[i])) buf[i] = pack(0, 4, 8); return; }
     for (let y = 0; y < VH; y += 8) skyBand(y, Math.min(VH, y + 8));   // in bands, so the browser optimises the whole of it (see shadeStreet)
   }
   function skyBand(yA, yB) {
     const F = cam.foc, f = cam.f, r = cam.r, u = cam.u;
     for (let y = yA; y < yB; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      if (ids[i]) continue;
+      if (ids[i] || (KEEP && buf[i])) continue;
       const a = (x + 0.5 - CX) / F, b = (CY - y - 0.5) / F;
       let dx = f[0] + r[0] * a + u[0] * b, dy = f[1] + r[1] * a + u[1] * b, dz = f[2] + r[2] * a + u[2] * b;
       const l = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz); dx *= l; dy *= l; dz *= l;
@@ -983,7 +984,7 @@
           const m = clamp((0.2 - dy) / 0.2, 0, 1); let R = 17 + m * 27, Gg = 22 + m * 36, B = 40 + m * 48;
           if (ct < 0.02 && Math.abs(dy - 0.235) < 0.02) { R = 190; Gg = 170; B = 104; if (ct < 0.003 || Math.abs(dy - 0.235) < 0.003) R = Gg = B = 40; }
           else if (skyHD(k, Math.floor(dy * 60)) > 0.86 && v > 0.3 && v < 0.5 && dy > 0.02) { R += 70; Gg += 36; }
-          buf[i] = (255 << 24) | (QT[((B > 255 ? 255 : B < 0 ? 0 : B | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R < 0 ? 0 : R | 0) << 4) | bb]; continue;
+          if (REUSE) keepSky(i, R, Gg, B); buf[i] = (255 << 24) | (QT[((B > 255 ? 255 : B < 0 ? 0 : B | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R < 0 ? 0 : R | 0) << 4) | bb]; continue;
         }
       }
       const g = clamp(dy * 1.7, 0, 1), md = dx * MOON[0] + dy * MOON[1] + dz * MOON[2], cx = dx / (dy + 0.22), cz = dz / (dy + 0.22);
@@ -994,7 +995,7 @@
         if (d2 < 1) { let c = 1; for (const q of CRATERS) { const e = ((U - q[0]) ** 2 + ((V - q[1]) * 1.15) ** 2) / (q[2] * q[2]); if (e < 1) c *= e > 0.7 ? 0.93 : 0.86; } c = (c - d2 * d2 * 0.14) * (1 - cl * 0.5); R = 238 * c; Gg = 230 * c; B = 196 * c; }
       }
       if (flash > 0) { const q = flash * (40 + cl * 90); R += q * 0.85; Gg += q * 0.9; B += q; }
-      buf[i] = (255 << 24) | (QT[((B > 255 ? 255 : B < 0 ? 0 : B | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R < 0 ? 0 : R | 0) << 4) | bb];
+      if (REUSE) keepSky(i, R, Gg, B); buf[i] = (255 << 24) | (QT[((B > 255 ? 255 : B < 0 ? 0 : B | 0) << 4) | bb] << 16) | (QT[((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 4) | bb] << 8) | QT[((R > 255 ? 255 : R < 0 ? 0 : R | 0) << 4) | bb];
     }
   }
   const ih = (a, b = 0) => { let h = Math.imul((a * 64) | 0, 374761393) ^ Math.imul((b * 64) | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };   // quick integer noise for the shader
@@ -1024,6 +1025,73 @@
   // half-optimised and thrown away again at the end of every frame). The last shaded colour carries from band to band, as before
   const GRAVE_LIGHT = 1;                                           // to adjust: how far the graves stand out in the dark. 0 is not at all
   let lR = 0, lG = 0, lB = 0, li = -2, fine = 0;
+  // =====================================================================
+  //  PIXEL REUSE. Working out what a stone looks like is most of the work in a picture, and from one picture to the next hardly any stone changes.
+  //    1  Mr. Whiskers (and near her, Cinder and her toys) is drawn first; what he covers is never worked out (KEEP)
+  //    2  walls, floors and sky are carried over from the picture before (carryOver). While the camera moves, every other pixel, in turns: its place
+  //       is looked up where it was on the screen then, and if it was hidden, or lay at another depth, it is worked out after all, and so is
+  //       every hard edge (EDGE), or it would fray. Far away the checkerboard in shadeBand is cheaper, and does it.
+  //       On slow machines (lowD) whole rows are carried over in turns (carryRows), and the checkerboard does the rows between: one pixel in four is worked out While the camera
+  //       stands still, three in four; water, fire and all that flows, never more than every other one; what moves by itself, never
+  //    3  Mr. Whiskers' own pixels are used twice (drawHim), and Cinder's shape (MESH)
+  //  The dither is always this picture's own. The cat's shadow is always fresh: that is the player's guide. Lightning puts everything back to full work
+  // =====================================================================
+  const EDGE = 16;                                                 // to adjust: how sharp an edge (0-255) must be to be drawn afresh in motion. Lower is cleaner, higher is faster
+  const PIXEL_REUSE = true;                                        // to adjust: false works out every pixel of every picture afresh
+  let KEEP = false, REUSE = false, TURN5 = 0, NOWC = new Uint32Array(W * VH), NOWZ = new Float32Array(W * VH), OLDC = new Uint32Array(W * VH), OLDZ = new Float32Array(W * VH), oldOk = false, oldLV = -1; const OLDCAM = new Float64Array(13), FRESH = [0, 3, 1, 2];
+  function keepSky(i, R, Gg, B) { NOWC[i] = (R > 255 ? 255 : R < 0 ? 0 : R | 0) | ((Gg > 255 ? 255 : Gg < 0 ? 0 : Gg | 0) << 8) | ((B > 255 ? 255 : B < 0 ? 0 : B | 0) << 16); NOWZ[i] = -1; }        // -1: it was sky
+  function carryOver(cat) {
+    const c0 = NOWC, z0 = NOWZ; NOWC = OLDC; NOWZ = OLDZ; OLDC = c0; OLDZ = z0; NOWZ.fill(0); TURN5 = (TURN5 + 1) & 3; const O = OLDCAM, r = cam.r, u = cam.u, f = cam.f;
+    if (oldOk && oldLV === LV) {
+      const X0 = cam.x, Y0 = cam.y, Z0 = cam.z, F = cam.foc, still = (Math.abs(X0 - O[0]) + Math.abs(Y0 - O[1]) + Math.abs(Z0 - O[2])) * F < 0.25 && (Math.abs(f[0] - O[9]) + Math.abs(f[1] - O[10]) + Math.abs(f[2] - O[11])) * F < 0.25 && Math.abs(F - O[12]) < 0.05;
+      for (let y = 0; y < VH; y += 8) if (still) carryStill(y, Math.min(VH, y + 8), cat); else if (lowD) carryRows(y, Math.min(VH, y + 8), cat); else carryMoving(y, Math.min(VH, y + 8), cat);
+    }
+    O[0] = cam.x; O[1] = cam.y; O[2] = cam.z; for (let i = 0; i < 3; i++) { O[3 + i] = r[i]; O[6 + i] = u[i]; O[9 + i] = f[i]; } O[12] = cam.foc; oldOk = true; oldLV = LV;
+  }
+  function carryStill(yA, yB, cat) {
+    const NC = NOWC, NZ = NOWZ, OC5 = OLDC, OZ5 = OLDZ, F = cam.foc, r = cam.r, u = cam.u, f = cam.f, cx0 = cat[0] - cam.x, cy0 = cat[1] + 0.2 - cam.y, cz0 = cat[2] - cam.z, now = FRESH[TURN5];
+    for (let y = yA; y < yB; y++) {
+      const b = (CY - y - 0.5) / F, e0 = f[0] + u[0] * b, e1 = f[1] + u[1] * b, e2 = f[2] + u[2] * b, by = (y & 3) << 2;
+      for (let x = 0, i = y * W; x < W; x++, i++) {
+        const g = OZ5[i]; if (((y & 1) << 1 | (x & 1)) === now || g === 0 || buf[i]) continue; const id = ids[i];
+        if (!id) { if (g !== -1) continue; NZ[i] = -1; }
+        else {
+          if (g < 0 || (FL[id] && (FL[id] > 1 || (x ^ y ^ TURN5) & 1))) continue; const iz = zb[i], e = iz * 0.02, dz0 = g - iz; if (dz0 > e || dz0 < -e) continue;
+          const dep = 1 / iz, a = (x + 0.5 - CX) / F, dy = (e1 + r[1] * a) * dep; if (dy < cy0) { const sx = (e0 + r[0] * a) * dep - cx0, sz = (e2 + r[2] * a) * dep - cz0; if (sx * sx + sz * sz < 0.4) continue; }
+          NZ[i] = iz;
+        }
+        const c = OC5[i], bb = by | (x & 3); NC[i] = c; buf[i] = (255 << 24) | (QT[((c >> 12) & 4080) | bb] << 16) | (QT[((c >> 4) & 4080) | bb] << 8) | QT[((c & 255) << 4) | bb];
+      }
+    }
+  }
+  function carryMoving(yA, yB, cat) {
+    const OC5 = OLDC, OZ5 = OLDZ, O = OLDCAM, near = 1 / CHECK, F = cam.foc, r = cam.r, u = cam.u, f = cam.f, X0 = cam.x, Y0 = cam.y, Z0 = cam.z, cx0 = cat[0] - X0, cy0 = cat[1] + 0.2 - Y0, cz0 = cat[2] - Z0, a3 = O[3], a4 = O[4], a5 = O[5], a6 = O[6], a7 = O[7], a8 = O[8], a9 = O[9], b0 = O[10], b1 = O[11], F0 = O[12], hx = X0 - O[0], hy = Y0 - O[1], hz = Z0 - O[2];
+    for (let y = yA; y < yB; y++) {
+      const b = (CY - y - 0.5) / F, e0 = f[0] + u[0] * b, e1 = f[1] + u[1] * b, e2 = f[2] + u[2] * b, by = (y & 3) << 2;
+      for (let x = (y ^ TURN5) & 1 ? 1 : 0, i = y * W + x; x < W; x += 2, i += 2) {
+        const id = ids[i]; if ((id && zb[i] < near) || buf[i]) continue; const a = (x + 0.5 - CX) / F; let wx = e0 + r[0] * a, wy = e1 + r[1] * a, wz = e2 + r[2] * a;
+        if (id) { if (FL[id] > 1) continue; const dep = 1 / zb[i]; wx *= dep; wy *= dep; wz *= dep; if (wy < cy0) { const sx = wx - cx0, sz = wz - cz0; if (sx * sx + sz * sz < 0.4) continue; } wx += hx; wy += hy; wz += hz; }
+        const d = wx * a9 + wy * b0 + wz * b1; if (d < 0.1) continue; const k = F0 / d, sx = CX + (wx * a3 + wy * a4 + wz * a5) * k, sy = CY - (wx * a6 + wy * a7 + wz * a8) * k; if (sx < 1 || sy < 0 || sx >= W - 1 || sy >= VH) continue;
+        const px = sx | 0, w = id ? 1 / d : -1, e = id ? w * 0.02 : 0; let q = (sy | 0) * W + px, g = OZ5[q] - w; if (g > e || g < -e) { q += sx - px < 0.5 ? -1 : 1; g = OZ5[q] - w; if (g > e || g < -e) continue; }
+        const c = OC5[q], g1 = (c >> 8) & 255, m = q - W, n = q + W; if (m > 0 && n < W * VH - 1) { let v = ((OC5[m - 1] >> 8) & 255) - g1; if (v > EDGE || v < -EDGE) continue; v = ((OC5[m + 1] >> 8) & 255) - g1; if (v > EDGE || v < -EDGE) continue; v = ((OC5[n - 1] >> 8) & 255) - g1; if (v > EDGE || v < -EDGE) continue; v = ((OC5[n + 1] >> 8) & 255) - g1; if (v > EDGE || v < -EDGE) continue; }
+        const bb = by | (x & 3); buf[i] = (255 << 24) | (QT[((c >> 12) & 4080) | bb] << 16) | (QT[((c >> 4) & 4080) | bb] << 8) | QT[((c & 255) << 4) | bb];
+      }
+    }
+  }
+  function carryRows(yA, yB, cat) {
+    const OC5 = OLDC, OZ5 = OLDZ, O = OLDCAM, F = cam.foc, r = cam.r, u = cam.u, f = cam.f, cx0 = cat[0] - cam.x, cy0 = cat[1] + 0.2 - cam.y, cz0 = cat[2] - cam.z, a3 = O[3], a4 = O[4], a5 = O[5], a6 = O[6], a7 = O[7], a8 = O[8], a9 = O[9], b0 = O[10], b1 = O[11], F0 = O[12], hx = cam.x - O[0], hy = cam.y - O[1], hz = cam.z - O[2], SHARP = EDGE * 2;
+    for (let y = yA + ((yA ^ TURN5) & 1 ? 0 : 1); y < yB; y += 2) {
+      const b = (CY - y - 0.5) / F, e0 = f[0] + u[0] * b, e1 = f[1] + u[1] * b, e2 = f[2] + u[2] * b, by = (y & 3) << 2;
+      for (let x = 0, i = y * W; x < W; x++, i++) {
+        if (buf[i]) continue; const id = ids[i], a = (x + 0.5 - CX) / F; let wx = e0 + r[0] * a, wy = e1 + r[1] * a, wz = e2 + r[2] * a;
+        if (id) { if (FL[id] > 1) continue; const dep = 1 / zb[i]; wx *= dep; wy *= dep; wz *= dep; if (wy < cy0) { const sx = wx - cx0, sz = wz - cz0; if (sx * sx + sz * sz < 0.4) continue; } wx += hx; wy += hy; wz += hz; }
+        const d = wx * a9 + wy * b0 + wz * b1; if (d < 0.1) continue; const k = F0 / d, sx = CX + (wx * a3 + wy * a4 + wz * a5) * k, sy = CY - (wx * a6 + wy * a7 + wz * a8) * k; if (sx < 2 || sy < 1 || sx >= W - 2 || sy >= VH - 1) continue;
+        const py = sy | 0, w = id ? 1 / d : -1, e = id ? w * 0.03 : 0; let q = py * W + (sx | 0), g = OZ5[q] - w; if (g > e || g < -e) { q += sy - py < 0.5 ? -W : W; g = OZ5[q] - w; if (g > e || g < -e) continue; }
+        const c = OC5[q], g1 = (c >> 8) & 255; let v = ((OC5[q - 2] >> 8) & 255) - g1; if (v > SHARP || v < -SHARP) continue; v = ((OC5[q + 2] >> 8) & 255) - g1; if (v > SHARP || v < -SHARP) continue;
+        const bb = by | (x & 3); buf[i] = (255 << 24) | (QT[((c >> 12) & 4080) | bb] << 16) | (QT[((c >> 4) & 4080) | bb] << 8) | QT[((c & 255) << 4) | bb];
+      }
+    }
+  }
   const BAND = 8;
   function shadeStreet(cat) { lR = 0; lG = 0; lB = 0; li = -2; fine = 0; for (let y = 0; y < VH; y += BAND) shadeBand(cat, y, Math.min(VH, y + BAND)); }
   function shadeBand(cat, yA, yB) {
@@ -1034,11 +1102,11 @@
     const full = lowD ? 0 : CHECK;
     for (let y = yA; y < yB; y += rowStep) { const b = (CY - y - 0.5) / F, e0 = f0 + u[0] * b, e1 = f1 + u[1] * b, e2 = f2 + u[2] * b, by = (y & 3) << 2; for (let x = 0; x < W; x++) {
       const i = y * W + x, id = ids[i];
-      if (!id) continue;
+      if (!id || (KEEP && buf[i])) continue;
       const deep = FW[id] === 1, dep = 1 / zb[i], fog0 = (deep ? FT1 : FT0)[dep > 63.9 ? 1023 : (dep * 16) | 0]; if (fog0 > 0.985) { buf[i] = FOGC[(deep ? 16 : 0) | by | (x & 3)]; continue; }       // lost in the fog: no need to ask what it was
       // Far away only every other pixel is worked out, in a checkerboard; the one beside it borrows the colour but keeps its own place in the
       // dither, and the dither hides the loan. Never in or beside anything that glows: a lit window keeps its bars. On slow machines the whole world is drawn so
-      if (dep > full && (x ^ y) & 1 && li === i - 1 && !fine && ids[li] === id) { const bb = by | (x & 3); buf[i] = (255 << 24) | (QT[(lB << 4) | bb] << 16) | (QT[(lG << 4) | bb] << 8) | QT[(lR << 4) | bb]; continue; }
+      if (dep > full && (x ^ y) & 1 && li === i - 1 && !fine && ids[li] === id) { if (REUSE && lowD && FL[id] < 2) { NOWC[i] = lR | (lG << 8) | (lB << 16); NOWZ[i] = zb[i]; } const bb = by | (x & 3); buf[i] = (255 << 24) | (QT[(lB << 4) | bb] << 16) | (QT[(lG << 4) | bb] << 8) | QT[(lR << 4) | bb]; continue; }
       const a = (x + 0.5 - CX) / F, dx = e0 + r0 * a, dy = e1 + r1 * a, dz = e2 + r2 * a;
       const wx = camX + dx * dep, wy = camY + dy * dep, wz = camZ + dz * dep;
       const o7 = id * 15, al = (wx - FP[o7]) * FP[o7 + 2] + (wz - FP[o7 + 1]) * FP[o7 + 3], fny = FP[o7 + 5];
@@ -1158,7 +1226,7 @@
       let cr = R * lr + er + s0 * 230, cg = Gg * lg + eg + s1 * 230, cb = B * lb + eb + s2 * 230;
       const FR = deep ? FR1 : FR0, FG = deep ? FG1 : FG0, FB = deep ? FB1 : FB0; let fog = fog0; const gy = deep ? (wy < -21 ? wy + 25.6 : wy < -12 ? wy + 20 : 9) : wy < -2.2 ? wy + 6 : wy; if (gy < 1.1 && dep > 2.5) { fog += smooth(1.1, -0.4, gy) * (0.5 + 0.5 * sn(wx * 0.9 + wz * 0.5 + tm * 0.7) * sn(wz * 0.8 - tm * 0.4)) * 0.36 * smooth(2.5, 8, dep); if (fog > 1) fog = 1; }
       cr += (FR - cr) * fog; cg += (FG - cg) * fog; cb += (FB - cb) * fog; const bb = by | (x & 3);
-      li = i; if (er > 60) fine = 1; lR = cr > 255 ? 255 : cr < 0 ? 0 : cr | 0; lG = cg > 255 ? 255 : cg < 0 ? 0 : cg | 0; lB = cb > 255 ? 255 : cb < 0 ? 0 : cb | 0;
+      li = i; if (er > 60) fine = 1; lR = cr > 255 ? 255 : cr < 0 ? 0 : cr | 0; lG = cg > 255 ? 255 : cg < 0 ? 0 : cg | 0; lB = cb > 255 ? 255 : cb < 0 ? 0 : cb | 0; if (REUSE && !fine && FL[id] < 2) { NOWC[i] = lR | (lG << 8) | (lB << 16); NOWZ[i] = zb[i]; }
       buf[i] = (255 << 24) | (QT[(lB << 4) | bb] << 16) | (QT[(lG << 4) | bb] << 8) | QT[(lR << 4) | bb];
     } }
   }
@@ -3207,7 +3275,21 @@
     GL3.r = v * (lv * 0.96 + lu * 1.05 + uq * C5[0] * 0.55); GL3.g = v * (lv * 0.96 + lu * 0.72 + uq * C5[1] * 0.55); GL3.b = v * (lv * 1.12 + lu * 0.46 + uq * C5[2] * 0.55); const q2 = rm * 88 * v; GL3.ar = q2 * C5[0]; GL3.ag = q2 * C5[1]; GL3.ab = q2 * C5[2];
   }
   // a, b, c, d: { p: place in the world, s: on the screen }, with their spots on the skin
-  function triG3(a, b, c, T, u0, v0, u1, v1, u2, v2, off) { if (a.s[2] > 9 || b.s[2] > 9 || c.s[2] > 9) return; const rd = a.L && b.L && c.L; if (!rd) faceLight(a.p, b.p, c.p); GU[0] = u0; GU[1] = v0; GU[2] = u1; GU[3] = v1; GU[4] = u2; GU[5] = v2; if (rd) triRound(a, b, c, T, off); else triSkinned(a.s, b.s, c.s, T, off); }
+  // ---- Her shape, kept. Pose, cloth, hair and light are worked out for one picture and used again in the next (HER_PICTURES), carried along as she
+  // walks and turns and seen from wherever the camera is by then. Every triangle of her goes through triG3, so that is where it is written down
+  const HER_PICTURES = 2;                                          // to adjust: pictures per pose. 1 works her out afresh every time
+  const MESH = { on: false, n: 0, V: [], T: [], N: new Float64Array(12 * 8192), pts: [], lines: [], eyes: [], throat: null, at: -9, used: 0, x: 0, y: 0, z: 0, a: 0, stamp: 0 }; let pictureN = 0;
+  function meshStart(w) { const M = MESH; M.on = true; M.n = 0; M.V.length = M.T.length = M.lines.length = M.eyes.length = 0; M.throat = null; M.x = w.x; M.y = w.y; M.z = w.z; M.a = w.a; M.used = 1; M.at = pictureN; }
+  function meshKeep(a, b, c, T, off) { const M = MESH, o = M.n * 12, N = M.N; if (o + 12 > N.length) { M.at = -9; return; } M.V.push(a, b, c); M.T.push(T); for (let i = 0; i < 6; i++) N[o + i] = GU[i]; if (!(a.L && b.L && c.L)) { N[o + 6] = GL3.r; N[o + 7] = GL3.g; N[o + 8] = GL3.b; N[o + 9] = GL3.ar; N[o + 10] = GL3.ag; N[o + 11] = GL3.ab; } M.offs[M.n++] = off || 0; }
+  MESH.offs = new Float64Array(8192);
+  function meshAgain(w) {
+    const M = MESH, N = M.N, V = M.V, da = wrapPi(w.a - M.a), cs = Math.cos(da), sn2 = Math.sin(da), R = cam.r, U = cam.u, F = cam.f, k = ++M.stamp; M.used++; M.at = pictureN;
+    const put = (v) => { if (v.k === k) return v; v.k = k; const p = v.p, X = p[0] - M.x, Z = p[2] - M.z, x = w.x + X * cs + Z * sn2 - cam.x, y = p[1] + w.y - M.y - cam.y, z = w.z - X * sn2 + Z * cs - cam.z, d = 1 / Math.max(0.02, x * F[0] + y * F[1] + z * F[2]), s = v.s; s[0] = CX + (x * R[0] + y * R[1] + z * R[2]) * d * cam.foc; s[1] = CY - (x * U[0] + y * U[1] + z * U[2]) * d * cam.foc; s[2] = d; return v; };
+    for (let n = 0; n < M.n; n++) { const a = put(V[n * 3]), b = put(V[n * 3 + 1]), c = put(V[n * 3 + 2]); if (a.s[2] > 9 || b.s[2] > 9 || c.s[2] > 9) continue; const o = n * 12; for (let i = 0; i < 6; i++) GU[i] = N[o + i]; if (a.L && b.L && c.L) triRound(a, b, c, M.T[n], M.offs[n]); else { GL3.r = N[o + 6]; GL3.g = N[o + 7]; GL3.b = N[o + 8]; GL3.ar = N[o + 9]; GL3.ag = N[o + 10]; GL3.ab = N[o + 11]; triSkinned(a.s, b.s, c.s, M.T[n], M.offs[n]); } }
+    LL[0] = LL[1] = 0; for (let i = 0; i < M.lines.length; i += 2) hair(put(M.lines[i]).s, put(M.lines[i + 1]).s, 0, 0, 1.012);
+    for (const [g, sz, f] of M.eyes) { const s = put(g).s; w.eyes.push([s[0], s[1], sz, s[2], f]); } if (M.throat) { const [q, sz, J] = M.throat, s = put(q).s; w.throat = [s[0], s[1], sz, s[2], J]; }
+  }
+  function triG3(a, b, c, T, u0, v0, u1, v1, u2, v2, off) { const close = a.s[2] > 9 || b.s[2] > 9 || c.s[2] > 9; if (close && !MESH.on) return; const rd = a.L && b.L && c.L; if (!rd) faceLight(a.p, b.p, c.p); GU[0] = u0; GU[1] = v0; GU[2] = u1; GU[3] = v1; GU[4] = u2; GU[5] = v2; if (MESH.on) { meshKeep(a, b, c, T, off); if (close) return; } if (rd) triRound(a, b, c, T, off); else triSkinned(a.s, b.s, c.s, T, off); }
   function quadG3(a, b, c, d, T, u0, v0, u1, v1, off) { triG3(a, b, c, T, u0, v0, u1, v0, u1, v1, off); triG3(a, c, d, T, u0, v0, u1, v1, u0, v1, off); }
   // ---- Round things. Light worked out at each corner and carried across the face, the way the console drew skin rather than stone
   function cornerLight(v, nx, ny, nz) {
@@ -3260,14 +3342,14 @@
       let P0 = null; GA.soft = 0.8; for (let i = 0; i <= 4; i++) { const a = (i / 4) * 1.5, R = []; for (let j = 0; j < 9; j++) { const b = (j / 9) * Math.PI * 2, q = rot(Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)); R.push({ v: V([ct[0] + q[0] * KF.er, ct[1] + q[1] * KF.er * 0.94, ct[2] + q[2] * KF.er * 0.74]), u: 32 + Math.cos(b) * (a / 1.5) * 31, w: 32 - Math.sin(b) * (a / 1.5) * 31 }); } if (P0) for (let j = 0; j < 9; j++) { const e = (j + 1) % 9, a0 = P0[j], a1 = P0[e], b0 = R[j], b1 = R[e]; triG3(a0.v, a1.v, b1.v, T.eye, a0.u, a0.w, a1.u, a1.w, b1.u, b1.w); triG3(a0.v, b1.v, b0.v, T.eye, a0.u, a0.w, b1.u, b1.w, b0.u, b0.w); } P0 = R; }
       // upper lid comes down at a slant, which is where the temper is; the lower one lifts a little
       GA.soft = 0.6; const lid = (from, edge, tilt, uvY) => { let Q0 = null; for (let i = 0; i <= 2; i++) { const R = []; for (let j = 0; j <= 6; j++) { const x = (j / 6) * 2 - 1, e = mixn(from, edge + tilt * x * s, i / 2), c = Math.sqrt(Math.max(0, 1 - x * x * 0.97)); R.push(V([ct[0] + x * KF.er * 1.05, ct[1] + Math.sin(e) * c * KF.er * 1.03, ct[2] + Math.cos(e) * c * KF.er * 0.86])); } if (Q0) for (let j = 0; j < 6; j++) quadG3(Q0[j], Q0[j + 1], R[j + 1], R[j], T.head, 34 + j, uvY + i, 35 + j, uvY + 1 + i); Q0 = R; } return Q0; };
-      const e1 = lid(1.6, mixn(KF.lid + p.jaw[0] * KF.lidJ, -0.72, bl), KF.slant * (1 - bl), 58), e2 = lid(-1.6, mixn(-0.86, -0.74, bl), 0, 66); LL[0] = LL[1] = 0; if (dep < 7) for (let j = 0; j < 6; j++) { hair(e1[j].s, e1[j + 1].s, 0, 0, 1.012); if (dep < 2.5) hair(e2[j].s, e2[j + 1].s, 0, 0, 1.012); }
-      const g = V([ct[0] + Math.sin(gz[0]) * 0.02, ct[1] - Math.sin(gz[1]) * 0.02, cz + 0.03]), f = clamp(dot(D(0, 0, 1), LT.V) * 1.7, 0, 1) * (1 - bl); w.eyes.push([g.s[0], g.s[1], clamp(10 / dep, 1.6, 9), g.s[2], f * (0.35 + 0.65 * p.eye[0])]); }
+      const e1 = lid(1.6, mixn(KF.lid + p.jaw[0] * KF.lidJ, -0.72, bl), KF.slant * (1 - bl), 58), e2 = lid(-1.6, mixn(-0.86, -0.74, bl), 0, 66); LL[0] = LL[1] = 0; if (dep < 7) for (let j = 0; j < 6; j++) { hair(e1[j].s, e1[j + 1].s, 0, 0, 1.012); MESH.lines.push(e1[j], e1[j + 1]); if (dep < 2.5) { hair(e2[j].s, e2[j + 1].s, 0, 0, 1.012); MESH.lines.push(e2[j], e2[j + 1]); } }
+      const g = V([ct[0] + Math.sin(gz[0]) * 0.02, ct[1] - Math.sin(gz[1]) * 0.02, cz + 0.03]), f = clamp(dot(D(0, 0, 1), LT.V) * 1.7, 0, 1) * (1 - bl); w.eyes.push([g.s[0], g.s[1], clamp(10 / dep, 1.6, 9), g.s[2], f * (0.35 + 0.65 * p.eye[0])]); MESH.eyes.push([g, clamp(10 / dep, 1.6, 9), f * (0.35 + 0.65 * p.eye[0])]); }
     // the grin: crooked, too wide, and the lower half of it comes away with the jaw
     GA.soft = 0.7; const M = 9, G = (k) => { const s = (k / (M - 1)) * 2 - 1, m = KF.m, x = s * (m.w * (1 + J * m.wide) + m.skew * s) + m.skew, y0 = m.y + s * s * (m.curve + J * m.lift) + s * m.skew * 1.5, h = m.h * (1 - Math.pow(Math.abs(s), 3.2)), o = J * m.drop * (1 - s * s); return { x, up: y0 + h * 0.55 + J * 0.006 * (1 - s * s), lo: y0 - h * 0.75 - o, s, h }; }, MP = (x, y, o) => { const q = headJ([x, 0, 0], 0), ys = Math.max(KF.m.y - 0.061, y); return V([q[0], y, hsurf(x, Math.max(ys, KF.m.y - 0.025)) - J * 0.012 * clamp((KF.m.y - 0.003 - y) * 20, 0, 1) + o]); }, S9 = Array.from({ length: M }, (_, k) => G(k)), blk = NOIR;
     for (let k = 0; k < M - 1; k++) { const a = S9[k], b = S9[k + 1], th = 0.0155 * (0.75 + J * 0.45), t1 = (q) => q.up - q.h * 0.7 - J * KF.m.teeth * (1 - q.s * q.s), t2 = (q) => q.lo + q.h * 0.62 + J * KF.m.teeth * 0.7 * (1 - q.s * q.s), lp = KF.m.lip; const u0 = (k / (M - 1)) * 63, u1 = ((k + 1) / (M - 1)) * 63;
       quadG3(MP(a.x, a.up + lp, 0.001), MP(b.x, b.up + lp, 0.001), MP(b.x, b.lo - lp, 0.001), MP(a.x, a.lo - lp, 0.001), LIPS, 0, 0, 2, 2, 0.006); quadG3(MP(a.x, a.up, 0.001), MP(b.x, b.up, 0.001), MP(b.x, b.lo, 0.001), MP(a.x, a.lo, 0.001), blk, 0, 0, 1, 1, 0.01);
       quadG3(MP(a.x, a.up, 0.002), MP(b.x, b.up, 0.002), MP(b.x, t1(b), 0.002), MP(a.x, t1(a), 0.002), T.teeth, u0, 0, u1, 15.9, 0.014); quadG3(MP(a.x, t2(a), 0.002), MP(b.x, t2(b), 0.002), MP(b.x, b.lo, 0.002), MP(a.x, a.lo, 0.002), T.teeth, u0, 16, u1, 31.9, 0.014); }
-    if (J > 0.2) { const q = MP(0, S9[4].lo * 0.5 + S9[4].up * 0.5, 0.01); w.throat = [q.s[0], q.s[1], clamp((14 * J * KF.throat) / dep, 1.5, 16), q.s[2], J]; }                      // there is a fire down there
+    if (J > 0.2) { const q = MP(0, S9[4].lo * 0.5 + S9[4].up * 0.5, 0.01); w.throat = [q.s[0], q.s[1], clamp((14 * J * KF.throat) / dep, 1.5, 16), q.s[2], J]; MESH.throat = [q, clamp((14 * J * KF.throat) / dep, 1.5, 16), J]; }                      // there is a fire down there
     // hair: a shell over the skull, then the slabs of the fringe
     GA.soft = 0.12; GA.base = 0.36; const RW2 = 6; let C0 = null; const capG = []; for (let r = 0; r <= RW2; r++) { const L = HCOL.map((d, i) => { const h = KF.line(d) - (i & 1 ? KF.jag : 0), y = mixn(KF.y0 - 0.002, h, Math.pow(r / RW2, 0.82)), q = hpos(d, clamp(y, -0.15, KF.y0 - 0.002), 1 + (KF.puff || 1) * (0.15 + (r === RW2 ? 0.05 : 0.045 * Math.sin((r / RW2) * Math.PI)))); if (Math.abs(d) > 95) q[0] *= 1.02; return V(q); }), v = 4 + (r / RW2) * 100; capG.push(L); if (C0 && !KF.round) for (let i = 0; i < HCOL.length - 1; i++) quadG3(C0.L[i], C0.L[i + 1], L[i + 1], L[i], T.hair, (i * 11) % 53, C0.v, ((i * 11) % 53) + 10.5, v); C0 = { L, v }; } if (KF.round) { gridLight(capG, to([0, 0.02, -0.02])); for (let r = 0; r < RW2; r++) for (let i = 0; i < HCOL.length - 1; i++) quadG3(capG[r][i], capG[r][i + 1], capG[r + 1][i + 1], capG[r + 1][i], T.hair, (i * 7) % 53, 4 + (r / RW2) * 100, ((i * 7) % 53) + 9, 4 + ((r + 1) / RW2) * 100); }
     const t = w.pt || time; KF.fringe.forEach((f, k) => { const sg = Math.sign(f[0]), n = []; for (let i = 0; i <= 4; i++) { const u = i / 4, d = mixn(KF.part, f[0], Math.pow(u, 0.62)), y = mixn(KF.y0 - 0.016, f[1], Math.pow(u, 1.45)), q = hpos(d, y, 1 + (KF.puff || 1) * (0.18 + 0.06 * Math.sin(u * Math.PI) + (k % 3) * 0.008)), wv = Math.sin(t * 2.1 + k) * 0.004 * u * u; n.push([q[0] + wv + sg * u * u * 0.006, q[1], q[2] + 0.004 * u, f[2] * [0.45, 0.95, 1.05, 0.72, 0.06][i], (KF.round ? 0.014 : 0.009) * (1 - u * 0.7)]); } const s0 = n.map((q) => [...bpt(H, q[0] * KF.hx, (q[1] * KF.hy(q[1]) + 0.074) * KF.hs, q[2] * KF.hs + 0.006), q[3] * KF.hs, q[4] * KF.hs]); loftSkin(s0, H.X, KF.round ? 6 : 4, T.hair, [(k * 13) % 40, 6, ((k * 13) % 40) + 22, 118], wp); });
@@ -3298,12 +3380,12 @@
   }
   function drawCinder() {
     const w = cinder;
-    const dep = visible([w.x, w.y + 0.7, w.z], 1.4); if (dep < 0 || dep > 28) return; KF = SHE; const T = skins(), p = w.pose, B = bodyBones(p, KF.sw, KF.hw), { wp } = xform([w.x, w.y, w.z], w.a, KF.gk), pulse = 0.88 + 0.12 * Math.sin(time * 2.1) + 0.04 * Math.sin(time * 7.3), sp = (w.v || 0) * 0.14;
-    lightFor([w.x, w.y + 0.6, w.z], 1.9); GA.K = norm([-cam.r[0] * 0.5 - cam.f[0] * 0.62, 0.62, -cam.r[2] * 0.5 - cam.f[2] * 0.62]); GA.col = GLOWC; GA.rad = (KF.rad[0] + KF.rad[1] * p.eye[0]) * pulse; GL3.vis = 1 - clamp(1 - Math.exp(-Math.pow(dep / 17, 1.6)), 0, 0.96) * 0.85; GL3.e = (0.55 + 0.6 * pulse) * (KF.glowE || 1); GA.soft = 0; GA.base = 0.34;
+    const dep = visible([w.x, w.y + 0.7, w.z], 1.4); if (dep < 0 || dep > 28) return; KF = SHE; const T = skins(), p = w.pose, again = MESH.at === pictureN - 1 && MESH.used < HER_PICTURES + (HIM.fresh ? 1 : 0) && MESH.n > 0, B = again ? null : bodyBones(p, KF.sw, KF.hw), { wp } = xform([w.x, w.y, w.z], w.a, KF.gk), pulse = 0.88 + 0.12 * Math.sin(time * 2.1) + 0.04 * Math.sin(time * 7.3), sp = (w.v || 0) * 0.14;
+    lightFor([w.x, w.y + 0.6, w.z], 1.9); GA.K = norm([-cam.r[0] * 0.5 - cam.f[0] * 0.62, 0.62, -cam.r[2] * 0.5 - cam.f[2] * 0.62]); GA.col = GLOWC; GA.rad = (KF.rad[0] + KF.rad[1] * p.eye[0]) * pulse; GL3.vis = 1 - clamp(1 - Math.exp(-Math.pow(dep / 17, 1.6)), 0, 0.96) * 0.85; GL3.e = (0.55 + 0.6 * pulse) * (KF.glowE || 1); GA.soft = 0; GA.base = 0.34; if (again) { meshAgain(w); return; } meshStart(w);
     for (const q of KF.model) for (const s of q[2] ? [1, -1] : [1]) { if (q.only && q.only !== s) continue; const c = bodyPart(q, B, s); loftSkin(c.nodes, c.ref, dep < 10 ? q.k : Math.min(q.k, 6), T[s > 0 && q.tr ? q.tr : q.t], q.r, wp); }
     drawSkirt(w, p, B, T, wp, sp);
     if (dep < 14) for (const s of [1, -1]) { const h = B["ha" + (s > 0 ? "R" : "L")], g = p.grip[s > 0 ? 0 : 1]; for (let j = 0; j < 5; j++) { const th = j === 4, x = th ? -s * 0.032 : (j - 1.5) * 0.0165, l = th ? 0.7 : 1.15 - Math.abs(j - 1.3) * 0.08, a1 = g * 1.1, a2 = g * 2.3, y0 = th ? -0.03 : -0.08, P1 = [x * 1.3, y0 - Math.cos(a1) * 0.042 * l, 0.004 + Math.sin(a1) * 0.042 * l], P2 = [P1[0] * 1.1, P1[1] - Math.cos(a2) * 0.055 * l, P1[2] + Math.sin(a2) * 0.055 * l]; loftSkin([[...bpt(h, x, y0, 0.004), KF.fing, KF.fing], [...bpt(h, ...P1), KF.fing, 0.009], [...bpt(h, ...P2), 0.0015, 0.0015]], h.X, KF.round ? 5 : 3, s > 0 && T.char && KF.burnt ? T.char : T.limb, [j * 8, 40, j * 8 + 8, 63], wp); } }
-    drawBundle(w, p, B, T, wp); drawHead(w, p, B, T, wp, dep);
+    drawBundle(w, p, B, T, wp); drawHead(w, p, B, T, wp, dep); MESH.on = false;
   }
   // Soft light: behind her, so she stands dark-edged against it, and a little on the things that burn
   function cinderGlow() {
@@ -3620,7 +3702,7 @@
     const dx = P.x - g.x, dz = P.z - g.z, d = Math.hypot(dx, dz) || 1; Snd.dead(true, clamp(1.15 - d / 18, 0, 1), pan(g)); if (LV !== CAT || d > 6 || P.dead) return; G.shake = Math.max(G.shake || 0, 0.55); P.idle = 0; if (d < 3 && !P.air) { P.vx = (dx / d) * 3.4; P.vz = (dz / d) * 3.4; P.vy = 3; P.air = true; P.dj = false; P.leap = false; P.press = false; P.stun = 0.3; P.fell = P.y; Snd.fx("hurt"); }
   }
   function drawLids() {                                            // drawn with the walls, lit with the walls
-    polyMask = -1; for (const g of GRAVES) {
+    polyMask = -1; for (const g of GRAVES) { polyLive = g.open && g.k < 1 ? 2 : 0;
       if ((g.x - cam.x) ** 2 + (g.z - cam.z) ** 2 > 620 || cam.y > CF + 6 || visible([g.x, CF + 0.6, g.z], 1.5) < 0) continue; const s = g.side, a = g.slide ? 0 : smooth(0, 1, (g.k - 0.55) / 0.45) ** 2, w = g.slide ? 0.42 * smooth(0, 1, g.k) : mixn(0.5 * smooth(0, 1, g.k / 0.55), 0.875, a), cy = mixn(0.79, 0.41, a), f = a * 0.765, c = Math.cos(f), n = Math.sin(f);
       const W3 = (u, v, y) => (g.long ? [g.x + u, CF + y, g.z + v] : [g.x + v, CF + y, g.z + u]), pt = (u, p, q) => W3(u, s * (w + p * c + q * n), Math.max(0.004, cy - p * n + q * c)), dir = (u, p, q) => { const v = s * (p * c + q * n), y = -p * n + q * c; return g.long ? [u, y, v] : [v, y, u]; };
       const F = (P4, N0, al) => { const p = P4.map((q) => pt(...q)), N = dir(...N0); if (N[0] * (cam.x - p[0][0]) + N[1] * (cam.y - p[0][1]) + N[2] * (cam.z - p[0][2]) <= 0) return; const A = dir(...al); poly(p, face(N, g.open ? 19 : 37, [p[0][0], p[0][2]], A[0], A[2], CF, 2.26, 0.14, 0.6)); }, U = 1.13, V = 0.53, H1 = 0.07;
@@ -3657,16 +3739,31 @@
   function fadeBy(k) { if (k <= 0.02) return; for (let b = 0; b < 16; b++) FADEM[b] = 1 - Math.min(1, Math.floor(k * 12 + BAYER[b]) / 12); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, m = FADEM[(y & 3) * 4 + (x & 3)], p = buf[i]; buf[i] = pack((p & 255) * m, ((p >>> 8) & 255) * m, ((p >>> 16) & 255) * m); } }
   function bar(l, r) { rect(0, BARY, W, 16, UI.bar); rect(0, BARY, W, 1, UI.line); text(l, 6, BARY + 5, 1, UI.moon); text(r, W - 6, BARY + 5, 1, UI.bone, "right"); }
   function centred(str, y, col) { const words = str.split(" "); let l = "", o = []; for (const w of words) { if ((l + " " + w).length > 50) { o.push(l); l = w; } else l = l ? l + " " + w : w; } o.push(l); o.forEach((q, i) => text(q, CX, y + i * 10, 1, col, "center")); }
+  // ---- Mr. Whiskers, kept. His finished pixels, colour and depth, are used again in the next picture, moved along with him on the screen. Only while he
+  // is seen from the same side, at the same size, and only if the pose is less than HIM_KEEP seconds old: at sixty pictures a second he is worked
+  // out thirty times, and on a machine that is slower than fifty, every time
+  const HIM_KEEP = 0.0205;                                         // to adjust: 0 draws him afresh in every picture
+  const HIM = { at: -9, t: 0, n: 0, fresh: true, I: new Int32Array(W * VH), C: new Uint32Array(W * VH), Z: new Float32Array(W * VH), s: [0, 0, 0], a: 0, p: 0, eyes: [], cat: -1, last: 0 };
+  function drawHim(keep) {
+    HIM.fresh = false; if (!(P.dead <= 0.5 && C.d > 0.62)) return;
+    const M = HIM, root = scr([P.x, P.y + 0.3, P.z]), side = Math.atan2(cam.f[0], cam.f[2]) - P.a;
+    if (keep && M.at === pictureN - 1 && M.cat === G.cat && time - M.t < HIM_KEEP && time >= M.t && Math.abs(root[2] / M.s[2] - 1) < 0.015 && Math.abs(wrapPi(side - M.a)) < 0.05 && Math.abs(cam.f[1] - M.p) < 0.04) {
+      const ox = Math.round(root[0] - M.s[0]), oy = Math.round(root[1] - M.s[1]), k = root[2] / M.s[2], I = M.I, C5 = M.C, Z5 = M.Z; M.at = pictureN; M.last = time;
+      for (let n = 0; n < M.n; n++) { const j = I[n], y = ((j / W) | 0) + oy, x = (j % W) + ox; if (x < 0 || y < 0 || x >= W || y >= VH) continue; const i = y * W + x, z = Z5[n] * k; if (z <= zb[i]) continue; zb[i] = z; buf[i] = C5[n]; }
+      for (const e of M.eyes) eyesSeen.push([e[0] + ox, e[1] + oy, e[2], e[3]]); return;
+    }
+    const D = DESIGNS[G.cat], sh = mixn(BODY.nose - LOOK[G.cat].nose, 0, clamp(P.sit + P.eat, 0, 1)), pos = [P.x + Math.sin(P.a) * sh, P.y, P.z + Math.cos(P.a) * sh]; M.fresh = true;
+    lightFor([P.x, P.y, P.z]); LT.rim = 1.05; LT.amb = 0.08 + flash * 0.2; drawCat(D, catState(), pos, P.a); const slow = time - M.last > HIM_KEEP; M.last = time; if (!keep || slow) return;       // too slow a machine: his pixels would not be used again
+    let n = 0; const R5 = Math.ceil(1.7 * cam.foc * root[2]), x0 = Math.max(0, Math.floor(root[0] - R5)), x1 = Math.min(W, Math.ceil(root[0] + R5)), y0 = Math.max(0, Math.floor(root[1] - R5)), y1 = Math.min(VH, Math.ceil(root[1] + R5)); for (let y = y0; y < y1; y++) for (let x = x0, i = y * W + x0; x < x1; x++, i++) if (buf[i]) { M.I[n] = i; M.C[n] = buf[i]; M.Z[n++] = zb[i]; }
+    M.n = n; M.at = pictureN; M.t = time; M.s = root; M.a = side; M.p = cam.f[1]; M.cat = G.cat; M.eyes = eyesSeen.map((e) => e.slice());
+  }
   function renderPlay() {
-    buildStreet(P.x, P.z); drawSky(); shadeStreet([P.x, P.y, P.z]); eyesSeen.length = 0; const deep = REGIONS[LV].deep && cam.y < -5.5, here = (o, r = 40) => (deep ? o.y < -12 : o.y > -12) && Math.abs(o.x - cam.x) < r && Math.abs(o.z - cam.z) < r && (deep || (o.y < -3) === (LV === 0 && cam.y < -2.4)) || Math.hypot(o.x - cam.x, o.z - cam.z) < 9;
+    pictureN++; buildStreet(P.x, P.z); const re = PIXEL_REUSE && flash <= 0, her = re && LV === CAT && cam.y < -5.5 && Math.hypot(P.x - HOME.x, P.z - HOME.z) < 17, at = [P.x, P.y, P.z]; eyesSeen.length = 0;
+    if (re) { buf.fill(0); drawHim(true); if (her) { drawRoom(); drawCinder(); } KEEP = true; carryOver(at); REUSE = true; drawSky(); shadeStreet(at); REUSE = KEEP = false; } else { oldOk = false; HIM.at = -9; drawSky(); shadeStreet(at); drawHim(false); } const deep = REGIONS[LV].deep && cam.y < -5.5, here = (o, r = 40) => (deep ? o.y < -12 : o.y > -12) && Math.abs(o.x - cam.x) < r && Math.abs(o.z - cam.z) < r && (deep || (o.y < -3) === (LV === 0 && cam.y < -2.4)) || Math.hypot(o.x - cam.x, o.z - cam.z) < 9;
     for (const f of fish) if (here(f, 26)) drawFish(f); for (const r of rats) if (here(r, 24)) drawRat(r); if (!deep) for (const g of grates) if (here(g, 24)) drawHand(g); if (!deep) { for (const f of folk) if (here(f, 34)) drawFolk(f); for (const c of crows) if (here(c)) drawCrow(c); for (const k of catchers) if (here(k, 46)) drawCatcher(k); drawSkull(); } for (const c of checks) if (here(c, 26)) drawSoul(c);
     if (!deep) for (const s of strays) if (here(s, 24)) drawFriend(s); if (!deep) for (const g of ghosts) if (here(g, 34)) drawGhost(g);
-    if (P.dead <= 0.5 && C.d > 0.62) {
-      const D = DESIGNS[G.cat], sh = mixn(BODY.nose - LOOK[G.cat].nose, 0, clamp(P.sit + P.eat, 0, 1)), pos = [P.x + Math.sin(P.a) * sh, P.y, P.z + Math.cos(P.a) * sh];
-      lightFor([P.x, P.y, P.z]); LT.rim = 1.05; LT.amb = 0.08 + flash * 0.2; drawCat(D, catState(), pos, P.a);
-    }
     drawTom(); if (deep && LV === CAT) drawSpirits();
-    if (REGIONS[LV].deep) { if (deep && (LV === CAT || gateView() === CAT)) { drawRiddler(); drawShelfSkulls(); if (LV === CAT) { drawRoom(); drawCinder(); } for (const b of busts) if (Math.abs(b.x - cam.x) < 24 && Math.abs(b.z - cam.z) < 24 && Math.abs(b.y - cam.y) < 6) drawBust(b); } drawFlames(); } else if (doorOpen() && cam.x < 60 && cam.x > 15) drawFlames();
+    if (REGIONS[LV].deep) { if (deep && (LV === CAT || gateView() === CAT)) { drawRiddler(); drawShelfSkulls(); if (LV === CAT && !her) { drawRoom(); drawCinder(); } for (const b of busts) if (Math.abs(b.x - cam.x) < 24 && Math.abs(b.z - cam.z) < 24 && Math.abs(b.y - cam.y) < 6) drawBust(b); } drawFlames(); } else if (doorOpen() && cam.x < 60 && cam.x > 15) drawFlames();
     halos(); if (deep) { riddlerGlow(); if (LV === CAT) { cinderGlow(); spiritGlow(); roomGrade(); } } eyeGlow(1); drawParts(); drawGuides(); drawWind(); vignette(1 + 0.5 * P.seen + P.hidK * 0.45 + (G.zone === "dark" || G.zone === "sewer" || G.zone === "cata" ? 0.35 : 0));
     if (P.tiredK > 0.05) vignette(P.tiredK * (0.5 + 0.35 * Math.sin(time * 9.5))); if (G.dev) drawDev();
     // The screen stays empty unless something has changed
@@ -3820,5 +3917,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { cinder, POSES, begin, speakLine, askVoice, VOICE, LYRIC, SHE, TOM, GRAVES, BEDS, spirits, risen, GRAVETIP, layGraves, openGrave, sniffKey, hideTom, wakeTom, ridSay, stepCinder, stepTom, rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { MESH, HIM, get buf() { return buf; }, cinder, POSES, begin, speakLine, askVoice, VOICE, LYRIC, SHE, TOM, GRAVES, BEDS, spirits, risen, GRAVETIP, layGraves, openGrave, sniffKey, hideTom, wakeTom, ridSay, stepCinder, stepTom, rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
