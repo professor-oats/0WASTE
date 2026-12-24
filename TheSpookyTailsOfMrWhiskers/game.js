@@ -19,10 +19,24 @@
   const canvas = document.getElementById("screen");
   const ctx = canvas.getContext("2d");
   const img = ctx.createImageData(W, H);
-  const buf = new Uint32Array(img.data.buffer);
+  const buf = new Uint32Array(W * H);                              // the picture as the game draws it, at full brightness
+  const shown = new Uint32Array(img.data.buffer);                  // the picture as it is shown: buf after the brightness step (see present)
   const zb = new Float32Array(W * VH);      // 1/depth: bigger = nearer
   const ids = new Uint16Array(W * VH);      // which world face owns the pixel
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+
+  // ---------- Brightness of the finished picture ----------
+  // To adjust: 1 = as drawn, 0.8 = 80 % (the default), 0 = black. Above 1 is brighter, and the lightest colours then run into white.
+  // Every colour channel is multiplied by it, once, after everything else is drawn (menus and text too). The game itself never
+  // sees the result: buf is read again while drawing, and must keep its full colours
+  const BRIGHTNESS = 0.8;
+  let brightness = 1; const BRT = new Uint8Array(256);              // colour value in, colour value out: worked out when the level changes, then looked up
+  function setBrightness(v) { if (!Number.isFinite(v)) return; brightness = Math.max(0, v); for (let i = 0; i < 256; i++) BRT[i] = Math.min(255, Math.round(i * brightness)); }
+  setBrightness(BRIGHTNESS);
+  function present() {
+    for (let i = 0, n = W * H; i < n; i++) { const p = buf[i]; shown[i] = (255 << 24) | (BRT[(p >>> 16) & 255] << 16) | (BRT[(p >>> 8) & 255] << 8) | BRT[p & 255]; }
+    ctx.putImageData(img, 0, 0);
+  }
 
   // ---------- Helpers ----------
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -3906,7 +3920,7 @@
     for (let k = 0; k < 60; k++) { const g = D.gap[(D.gi + k) % 60], h = Math.min(14, Math.round(g / 2)); if (h > 0) rect(x0 + k, gy - h, 1, h, g > 25 ? UI.blood : g > 18 ? UI.gold : UI.dim); }
     rect(x0, gy - 8, 60, 1, UI.moon);                              // the line: one frame at 60 per second (16.7 ms); taller bars are slower frames
   }
-  function render() { if (G.mode === "select" || G.mode === "leap") { if (G.mode === "select") warmCity(); renderSelect(); } else renderPlay(); if (G.mode === "leap") fadeBy(clamp((G.t - 0.85) / 0.3, 0, 1)); else fadeBy(G.fade); overlay(); if (DEV.on) devMeter(); ctx.putImageData(img, 0, 0); }
+  function render() { if (G.mode === "select" || G.mode === "leap") { if (G.mode === "select") warmCity(); renderSelect(); } else renderPlay(); if (G.mode === "leap") fadeBy(clamp((G.t - 0.85) / 0.3, 0, 1)); else fadeBy(G.fade); overlay(); if (DEV.on) devMeter(); present(); }
   // ---- The clock. The screen refreshes at an even beat but reports it unevenly; small errors are rounded to the beat and carried over,
   // so one drawn frame is always one equal step of movement. Detail follows the time the work really takes, not the time spent waiting.
   let last = performance.now(), auto = true, work = 8, beat = 1 / 60, carry = 0; const beats = new Float64Array(24); let bn = 0;
@@ -3917,5 +3931,5 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__whiskers = { MESH, HIM, get buf() { return buf; }, cinder, POSES, begin, speakLine, askVoice, VOICE, LYRIC, SHE, TOM, GRAVES, BEDS, spirits, risen, GRAVETIP, layGraves, openGrave, sniffKey, hideTom, wakeTom, ridSay, stepCinder, stepTom, rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
+  window.__whiskers = { MESH, HIM, get buf() { return buf; }, get brightness() { return brightness; }, set brightness(v) { setBrightness(v); }, cinder, POSES, begin, speakLine, askVoice, VOICE, LYRIC, SHE, TOM, GRAVES, BEDS, spirits, risen, GRAVETIP, layGraves, openGrave, sniffKey, hideTom, wakeTom, ridSay, stepCinder, stepTom, rawPose, catState, pawY, detail: (low, from) => { lowD = low; CHECK = from; }, sky: () => { let n = 0; for (let i = 0; i < W * VH; i++) if (!ids[i]) n++; return n; }, RID, COURT, RIVER, RF, wood, busts, skullsIn, area, buildBelow, CATA, hints, REGIONS, REG, stepBuild, useWorld, streamRegions, dropRegion, TEST_REGION, get BUILD() { return BUILD; }, CF, KS, torches, askRiddler, stepWorld, get LV() { return LV; }, WORLDS, get lampsAll() { return lampsAll; }, get work() { return { ms: work, beat, FURQ, lowD }; }, strays, crows, enterCatacombs() { G.fish = 5; buildBelow(true); useWorld(1); G.zone = "cata"; Object.assign(P, { x: 18, y: -0.6, z: 49, a: -Math.PI / 2, vx: 0, vy: 0, vz: 0, air: false }); C.y = P.y; }, G, P, C, BODY, DESIGNS, inp, meow: meowKey, places, HOMES, ALLEYS, enrage, toss, sleepers, menWalls, sideview: (o) => { C.a = P.a - o; C.y = P.y; C.free = 9; C.d = 2.5; const q = C.dist; C.dist = 2.5; C.pitch = 0.08; stepCam(0.0001); C.dist = q; C.pitch = 0.2; }, seat: seatGhost, kits, SIDES, roofOf, MEALS, fury: (v) => Snd.fury(v), setcam: stepCam, catchers, folk, strays, crows, ghosts, statics, CITY, at, under, topAtWorld, groundAt, seeThrough, route, pass, stepWorld, checks, fish, rats, grates, ropes, solids, ropePoint, gust, tick, render, confirm, pickCat, startLevel, respawn, Snd, set auto(v) { auto = v; } };
 })();
